@@ -228,6 +228,7 @@ picker remains a quick shortcut and writes the same store.
 | `tracks-reset` | `{ peerId }` | That peer's media moved to a new link (mesh → SFU): drop the tracks you merged for it; its new `track` events follow. The built-in UI rebinds the tile |
 | `room-full` | `{ reason? }` | The relay refused the join (`full` message). The built-in UI shows `labels.roomFull` and leaves |
 | `alone-timeout` | — | Alone for `aloneTimeoutMs`; `hangup` follows |
+| `sfu-failed` | `{ error }` | The SFU session could not start or its connection failed: this peer has no SFU media any more. Rejoin with a fresh room (`hangup` + `join`, or dispose + mount) |
 
 ### Notable methods
 

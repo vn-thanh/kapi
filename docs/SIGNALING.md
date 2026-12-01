@@ -106,8 +106,12 @@ Relay rules on top of the mesh ones:
 What peers do: on `mode: 'sfu'` each one publishes its three slots (`audio`,
 `video` with `f`/`h`/`q` simulcast, `share-audio`) on one SFU connection and
 announces them with `sfu-tracks`; everyone pulls everyone. Existing P2P links
-stay up until that peer's SFU media arrives (or 5s), then close without a
-`peer-left` — the UI gets `tracks-reset` and the new tracks. `video-hint`
+stay up until that peer's SFU media arrives (or 5s) and this peer's SFU
+connection is up, then close without a `peer-left` — the UI gets
+`tracks-reset` and the new tracks. A P2P link that fails after the switch
+(the other side already swapped) moves that peer to SFU-only. If the SFU
+session cannot start or its connection fails, the room emits `sfu-failed`:
+rejoin. `video-hint`
 picks a simulcast layer instead of a sender rung.
 
 `SfuAdapter` mirrors the Cloudflare Realtime SFU HTTPS API

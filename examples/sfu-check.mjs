@@ -176,6 +176,7 @@ class FakePeerConnection {
   async addIceCandidate() {}
   _maybeConnect() {
     if (this.isSfu) {
+      if (globalThis.__holdSfuConnect) return;
       if (this.connectionState !== 'connected' && this.remoteDescription) {
         this.connectionState = 'connected';
         queueMicrotask(() => this.onconnectionstatechange?.());
@@ -204,6 +205,11 @@ class FakePeerConnection {
         this.ontrack?.({ track, streams: [], transceiver: t });
       }
     }
+  }
+  /** Test hook: drive connectionstatechange by hand. */
+  _setState(state) {
+    this.connectionState = state;
+    this.onconnectionstatechange?.();
   }
   close() {
     pcs.delete(this.id);
@@ -371,14 +377,14 @@ const waitFor = async (fn, msg, timeout = 4000) => {
 const calls = [];
 const sfu = createFakeSfu(calls);
 
-async function join(relay, peerId, withSfu = true) {
-  const ev = { joined: [], left: [], tracks: [], resets: [], modes: [], full: [], errors: [] };
+async function join(relay, peerId, withSfu = true, adapter = sfu) {
+  const ev = { joined: [], left: [], tracks: [], resets: [], modes: [], full: [], errors: [], sfuFailed: [] };
   const room = await KapiRoom.join({
     roomId: 'r',
     peerId,
     displayName: peerId.toUpperCase(),
     signal: relay.adapter(peerId),
-    ...(withSfu ? { sfu } : {}),
+    ...(withSfu ? { sfu: adapter } : {}),
     media: { startMic: true, startCam: true },
   });
   room.on('peer-joined', (e) => ev.joined.push(e.peerId));
@@ -388,6 +394,7 @@ async function join(relay, peerId, withSfu = true) {
   room.on('mode', (e) => ev.modes.push(e.mode));
   room.on('room-full', (e) => ev.full.push(e.reason));
   room.on('error', (e) => ev.errors.push(e.error.message));
+  room.on('sfu-failed', (e) => ev.sfuFailed.push(e.error.message));
   return { room, ev };
 }
 const count = (list, id) => list.filter((x) => x === id).length;
@@ -451,9 +458,41 @@ await waitFor(() => e.ev.full.length === 1, 'joiner beyond the mesh cap gets roo
 assert(e.ev.full[0] === 'unsupported-client', 'full carries the relay reason');
 assert(d.ev.joined.length === 0, 'the refused joiner never appears');
 
-for (const p of [a, b, d, e]) await p.room.hangup();
-for (const p of [a, b, c, d, e]) {
+// SFU link slow to connect: P2P keeps the audio (no swap, even past the 5s
+// fallback) until it is up. A P2P link that fails meanwhile (the other side
+// already swapped) moves that peer to SFU-only instead of dropping it.
+globalThis.__holdSfuConnect = true;
+const relay3 = createRelay({ meshMax: 2 });
+const f = await join(relay3, 'f');
+const g = await join(relay3, 'g');
+await waitFor(() => count(f.ev.tracks, 'g') >= 2 && count(g.ev.tracks, 'f') >= 2, 'F and G meet over P2P');
+const h = await join(relay3, 'h');
+await waitFor(() => [f, g, h].every((p) => p.room.mode === 'sfu'), 'F, G, H move to the SFU');
+await waitFor(() => count(f.ev.tracks, 'h') >= 2 && count(g.ev.tracks, 'h') >= 2, 'F and G pull H');
+await sleep(5500);
+assert(f.room.peers.has('g') && g.room.peers.has('f'), 'P2P kept while the SFU link is not connected');
+assert(!f.ev.resets.includes('g') && !g.ev.resets.includes('f'), 'no swap before the SFU link is up');
+
+f.room.peers.get('g').pc._setState('failed');
+assert(!f.room.peers.has('g'), 'failed P2P link in an SFU room is closed');
+assert(f.ev.resets.includes('g'), 'F falls back to G\'s SFU tracks');
+assert(!f.ev.left.includes('g'), 'a failed P2P link in an SFU room is not a departure');
+
+globalThis.__holdSfuConnect = false;
+for (const pc of [...pcs.values()]) if (pc.isSfu) pc._setState('connected');
+await waitFor(() => g.ev.resets.includes('f'), 'G swaps F once its SFU link connects');
+assert(g.room.peers.size === 0, 'G closed its P2P links after the swap');
+
+// The SFU session cannot start: the room says so, so the host can rejoin.
+const brokenSfu = { ...sfu, newSession: async () => { throw new Error('502'); } };
+const relay4 = createRelay({ meshMax: 1 });
+const i = await join(relay4, 'i', true, brokenSfu);
+const j = await join(relay4, 'j', true, brokenSfu);
+await waitFor(() => i.ev.sfuFailed.length === 1 && j.ev.sfuFailed.length === 1, 'sfu-failed when no session starts');
+
+for (const p of [a, b, d, e, f, g, h, i, j]) await p.room.hangup();
+for (const p of [a, b, c, d, e, f, g, h]) {
   assert(p.ev.errors.length === 0, `no errors (got ${p.ev.errors.join('; ')})`);
 }
-console.log('ok: mesh → SFU upgrade, swap, joiner, layer pick, leave cleanup, room-full');
+console.log('ok: mesh → SFU upgrade, swap, joiner, layer pick, leave cleanup, room-full, swap waits for SFU link, P2P failure fallback, sfu-failed');
 process.exit(0);

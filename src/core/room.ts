@@ -89,10 +89,14 @@ export class KapiRoom {
   private readonly sfuPeers = new Set<string>();
   /** Peers whose delivered tracks already come from the SFU. */
   private readonly sfuDelivered = new Set<string>();
-  /** SFU tracks held until the P2P link they replace can be dropped. */
+  /**
+   * SFU tracks held until the P2P link they replace can be dropped. `ready`:
+   * media is flowing (unmuted) or the wait timed out; the swap still waits
+   * for the SFU connection itself.
+   */
   private readonly pendingSfuTracks = new Map<
     string,
-    { tracks: MediaStreamTrack[]; timer: ReturnType<typeof setTimeout> }
+    { tracks: MediaStreamTrack[]; timer: ReturnType<typeof setTimeout>; ready: boolean }
   >();
   /** Last outbound video handed to peers (camera, effect canvas or screen). */
   private outboundVideo: MediaStreamTrack | null | undefined = undefined;
@@ -367,6 +371,13 @@ export class KapiRoom {
         this.emit('track', { peerId: remoteId, track, streams }),
       onConnectionState: (state) => {
         this.emit('peer-state', { peerId: remoteId, state });
+        // SFU room: the other side dropped this link after its own swap (or it
+        // broke) — the peer lives on over the SFU. Restarting would send offers
+        // nobody answers, and removing it would drop its SFU media too.
+        if (this.topology === 'sfu' && (state === 'failed' || state === 'closed')) {
+          this.abandonP2P(remoteId);
+          return;
+        }
         if (state === 'disconnected' || state === 'failed' || state === 'closed') {
           this.emitConnectionQuality(remoteId, 'lost');
         } else if (state === 'connected') {
@@ -377,7 +388,7 @@ export class KapiRoom {
         if (state === 'connected') {
           this.restartAttempts.delete(remoteId);
           this.clearRestartTimer(remoteId);
-        } else if (state === 'disconnected') {
+        } else if (state === 'disconnected' && this.topology !== 'sfu') {
           // Often transient — wait briefly, restart ICE if it does not recover.
           this.clearRestartTimer(remoteId);
           const timer = setTimeout(() => {
@@ -510,6 +521,12 @@ export class KapiRoom {
     peer.close();
   }
 
+  /** SFU room, P2P link gone: show the peer's SFU media now, or once it is pulled. */
+  private abandonP2P(remoteId: string) {
+    if (this.pendingSfuTracks.has(remoteId)) this.swapToSfu(remoteId);
+    else this.dropP2P(remoteId);
+  }
+
   /** Telemetry for the relay: our mesh link runs through TURN (reported once). */
   private async reportPath(peer: KapiPeer) {
     if (this.relayReported) return;
@@ -554,13 +571,26 @@ export class KapiRoom {
     const sfu = new SfuTransport(adapter, this.options.iceServers, {
       onTrack: (peerId, track) => this.onSfuTrack(peerId, track),
       onError: (error) => this.emit('error', { error }),
+      onConnectionState: (state) => {
+        if (this.closed) return;
+        if (state === 'connected') {
+          for (const peerId of [...this.pendingSfuTracks.keys()]) this.trySwapToSfu(peerId);
+        } else if (state === 'failed') {
+          this.emit('sfu-failed', { error: new Error('SFU connection failed') });
+        }
+      },
     });
     this.sfu = sfu;
     const started = sfu.start(this.outboundSfuTracks(), !!this.screenStream);
     // Pulls queue behind the publish on the transport's own chain.
     for (const [peerId, pub] of this.sfuPublications) void sfu.pull(peerId, pub);
     this.sfuReady = started.then((tracks) => {
-      if (this.closed || !tracks) return;
+      if (this.closed) return;
+      if (!tracks) {
+        // No session: nothing can be published or pulled. Only a new join helps.
+        this.emit('sfu-failed', { error: new Error('SFU session could not be started') });
+        return;
+      }
       this.signalSend({
         type: 'sfu-tracks',
         peerId: this.options.peerId,
@@ -604,17 +634,34 @@ export class KapiRoom {
       return;
     }
     // Still on P2P: keep it until the SFU path carries media, then swap.
+    // Chrome never marks remote audio muted, so `unmute` alone is not proof:
+    // the SFU connection must be up as well.
     let pending = this.pendingSfuTracks.get(peerId);
     if (!pending) {
       pending = {
         tracks: [],
-        timer: setTimeout(() => this.swapToSfu(peerId), SFU_SWAP_TIMEOUT_MS),
+        timer: setTimeout(() => this.markSfuReady(peerId), SFU_SWAP_TIMEOUT_MS),
+        ready: false,
       };
       this.pendingSfuTracks.set(peerId, pending);
     }
     pending.tracks.push(track);
-    if (!track.muted) this.swapToSfu(peerId);
-    else track.addEventListener('unmute', () => this.swapToSfu(peerId), { once: true });
+    if (!track.muted) this.markSfuReady(peerId);
+    else track.addEventListener('unmute', () => this.markSfuReady(peerId), { once: true });
+  }
+
+  private markSfuReady(peerId: string) {
+    const pending = this.pendingSfuTracks.get(peerId);
+    if (!pending) return;
+    pending.ready = true;
+    this.trySwapToSfu(peerId);
+  }
+
+  /** Swap only once the SFU link is connected; until then the P2P link keeps the audio. */
+  private trySwapToSfu(peerId: string) {
+    if (!this.pendingSfuTracks.get(peerId)?.ready) return;
+    if (this.sfu?.pc.connectionState !== 'connected') return;
+    this.swapToSfu(peerId);
   }
 
   private swapToSfu(peerId: string) {

@@ -346,6 +346,12 @@ export type RoomEventMap = {
   'tracks-reset': { peerId: string };
   /** Nobody else was in the room for `aloneTimeoutMs`; the room hangs up next. */
   'alone-timeout': undefined;
+  /**
+   * The SFU link is unusable (session could not start, or its connection
+   * failed): this peer no longer sends or receives SFU media. Hosts should
+   * rejoin with a fresh room.
+   */
+  'sfu-failed': { error: Error };
 };
 
 export type RoomEvent = keyof RoomEventMap;
