@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project is maintained by [release-please](https://github.com/googleapis/release-please) — future entries are generated automatically from Conventional Commits.
 
+## [1.5.1](https://github.com/vn-thanh/kapi/compare/v1.5.0...v1.5.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **sfu:** keep P2P until the SFU link is up and report a dead SFU link ([f6cf287](https://github.com/vn-thanh/kapi/commit/f6cf28796ec70000bec6749a2d55a9fac6176935))
+
 ## [1.5.0](https://github.com/vn-thanh/kapi/compare/v1.4.0...v1.5.0) (2026-11-19)
 
 
