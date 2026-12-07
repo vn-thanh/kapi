@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project is maintained by [release-please](https://github.com/googleapis/release-please) — future entries are generated automatically from Conventional Commits.
 
+## [1.5.2](https://github.com/vn-thanh/kapi/compare/v1.5.1...v1.5.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **sfu:** announce tracks only once the SFU session is connected and retry pulls not found yet ([7d43320](https://github.com/vn-thanh/kapi/commit/7d433202ea49575da7899973d1328a0f5d79ed3f))
+
 ## [1.5.1](https://github.com/vn-thanh/kapi/compare/v1.5.0...v1.5.1) (2026-12-01)
 
 
