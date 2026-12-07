@@ -584,13 +584,17 @@ export class KapiRoom {
     const started = sfu.start(this.outboundSfuTracks(), !!this.screenStream);
     // Pulls queue behind the publish on the transport's own chain.
     for (const [peerId, pub] of this.sfuPublications) void sfu.pull(peerId, pub);
-    this.sfuReady = started.then((tracks) => {
+    this.sfuReady = started.then(async (tracks) => {
       if (this.closed) return;
       if (!tracks) {
         // No session: nothing can be published or pulled. Only a new join helps.
         this.emit('sfu-failed', { error: new Error('SFU session could not be started') });
         return;
       }
+      // Peers pulling before our session connected get `not_found_track_error`
+      // (all of them at once on the mesh → SFU switch).
+      await sfu.whenConnected();
+      if (this.closed) return;
       this.signalSend({
         type: 'sfu-tracks',
         peerId: this.options.peerId,

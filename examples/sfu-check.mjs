@@ -177,9 +177,14 @@ class FakePeerConnection {
   _maybeConnect() {
     if (this.isSfu) {
       if (globalThis.__holdSfuConnect) return;
-      if (this.connectionState !== 'connected' && this.remoteDescription) {
-        this.connectionState = 'connected';
-        queueMicrotask(() => this.onconnectionstatechange?.());
+      if (this.connectionState !== 'connected' && this.remoteDescription && !this._connecting) {
+        // Real ICE/DTLS to the SFU takes a while after the answer.
+        this._connecting = true;
+        setTimeout(() => {
+          if (this.connectionState === 'closed') return;
+          this.connectionState = 'connected';
+          this.onconnectionstatechange?.();
+        }, globalThis.__sfuConnectDelayMs ?? 0);
       }
       return;
     }
@@ -269,7 +274,10 @@ function createFakeSfu(calls) {
         const pub = sessions.get(t.sessionId);
         const pubPc = pcs.get(pub?.pcId);
         const sender = pubPc?._t.find((x) => x.mid === pub.published.get(t.trackName));
-        if (!sender || !sub) return { ...t, errorCode: 'not_found' };
+        // Like Cloudflare: a publication is only found once its session connected.
+        if (!sender || !sub || pubPc.connectionState !== 'connected') {
+          return { ...t, errorCode: 'not_found' };
+        }
         const mid = `r${sub._mid++}`;
         offered.push({ mid, kind: sender.kind, muted: !sender.sender.track });
         return { ...t, mid };
@@ -462,26 +470,62 @@ assert(d.ev.joined.length === 0, 'the refused joiner never appears');
 // fallback) until it is up. A P2P link that fails meanwhile (the other side
 // already swapped) moves that peer to SFU-only instead of dropping it.
 globalThis.__holdSfuConnect = true;
+const pullsBeforeHold = calls.length;
 const relay3 = createRelay({ meshMax: 2 });
 const f = await join(relay3, 'f');
 const g = await join(relay3, 'g');
 await waitFor(() => count(f.ev.tracks, 'g') >= 2 && count(g.ev.tracks, 'f') >= 2, 'F and G meet over P2P');
 const h = await join(relay3, 'h');
 await waitFor(() => [f, g, h].every((p) => p.room.mode === 'sfu'), 'F, G, H move to the SFU');
-await waitFor(() => count(f.ev.tracks, 'h') >= 2 && count(g.ev.tracks, 'h') >= 2, 'F and G pull H');
 await sleep(5500);
 assert(f.room.peers.has('g') && g.room.peers.has('f'), 'P2P kept while the SFU link is not connected');
 assert(!f.ev.resets.includes('g') && !g.ev.resets.includes('f'), 'no swap before the SFU link is up');
+assert(
+  !calls.slice(pullsBeforeHold).some((x) => x[0] === 'pull'),
+  'nobody announces (so nobody pulls) before its SFU session connected',
+);
 
 f.room.peers.get('g').pc._setState('failed');
 assert(!f.room.peers.has('g'), 'failed P2P link in an SFU room is closed');
-assert(f.ev.resets.includes('g'), 'F falls back to G\'s SFU tracks');
 assert(!f.ev.left.includes('g'), 'a failed P2P link in an SFU room is not a departure');
 
 globalThis.__holdSfuConnect = false;
 for (const pc of [...pcs.values()]) if (pc.isSfu) pc._setState('connected');
+await waitFor(() => count(f.ev.tracks, 'h') >= 2 && count(g.ev.tracks, 'h') >= 2, 'F and G pull H once connected');
+await waitFor(() => f.ev.resets.includes('g'), 'F gets G\'s SFU tracks after its P2P link failed');
 await waitFor(() => g.ev.resets.includes('f'), 'G swaps F once its SFU link connects');
 assert(g.room.peers.size === 0, 'G closed its P2P links after the swap');
+
+// Netdok's setup: a 5-person mesh, the 6th joiner moves everyone to the SFU
+// while each SFU link takes time to connect. Every pair must still hear
+// each other (announcing before connected left every pull not found).
+globalThis.__sfuConnectDelayMs = 150;
+const relay5 = createRelay({ meshMax: 5 });
+const six = [];
+for (const id of ['m1', 'm2', 'm3', 'm4', 'm5']) six.push(await join(relay5, id));
+await waitFor(
+  () => six.every((p) => six.every((q) => p === q || count(p.ev.tracks, q.room.peerId) >= 2)),
+  'five peers meet over P2P',
+);
+six.push(await join(relay5, 'm6'));
+await waitFor(() => six.every((p) => p.room.mode === 'sfu'), 'the 6th joiner moves all six to the SFU');
+await waitFor(
+  () =>
+    six.every((p) =>
+      six.every(
+        (q) =>
+          p === q ||
+          (p.ev.resets.includes(q.room.peerId) && count(p.ev.tracks, q.room.peerId) >= 2),
+      ),
+    ),
+  'all six receive each other over the SFU',
+  8000,
+);
+assert(six.every((p) => p.room.peers.size === 0), 'no P2P link left after the switch');
+assert(six.every((p) => p.ev.left.length === 0), 'nobody is reported as gone');
+assert(six.every((p) => p.ev.sfuFailed.length === 0), 'no SFU failure');
+for (const p of six) await p.room.hangup();
+globalThis.__sfuConnectDelayMs = 0;
 
 // The SFU session cannot start: the room says so, so the host can rejoin.
 const brokenSfu = { ...sfu, newSession: async () => { throw new Error('502'); } };
@@ -491,7 +535,7 @@ const j = await join(relay4, 'j', true, brokenSfu);
 await waitFor(() => i.ev.sfuFailed.length === 1 && j.ev.sfuFailed.length === 1, 'sfu-failed when no session starts');
 
 for (const p of [a, b, d, e, f, g, h, i, j]) await p.room.hangup();
-for (const p of [a, b, c, d, e, f, g, h]) {
+for (const p of [a, b, c, d, e, f, g, h, ...six]) {
   assert(p.ev.errors.length === 0, `no errors (got ${p.ev.errors.join('; ')})`);
 }
 console.log('ok: mesh → SFU upgrade, swap, joiner, layer pick, leave cleanup, room-full, swap waits for SFU link, P2P failure fallback, sfu-failed');

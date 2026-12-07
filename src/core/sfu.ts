@@ -23,6 +23,8 @@ const CAMERA_LAYERS: RTCRtpEncodingParameters[] = [
 const SHARE_LAYER = { maxBitrate: 3_000_000, maxFramerate: 10 };
 
 const SOURCES: SfuSource[] = ['audio', 'video', 'share-audio'];
+/** Pull retries while a publisher is not reachable yet (`not_found_track_error`). */
+const PULL_RETRIES = 5;
 
 /** Simulcast layer for a tile rendered at `width` × `height` device px. */
 export function ridForSize(width: number, height: number): 'f' | 'h' | 'q' {
@@ -57,6 +59,9 @@ export class SfuTransport {
   private sharing = false;
   private simulcast = true;
   private closed = false;
+  /** Pending pull retry per peer; cleared when the peer is dropped. */
+  private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly stateWaiters = new Set<() => void>();
 
   constructor(
     private readonly adapter: SfuAdapter,
@@ -69,7 +74,10 @@ export class SfuTransport {
       const owner = mid ? this.pulled.get(mid) : undefined;
       if (owner) this.cb.onTrack(owner.peerId, e.track, owner.source);
     };
-    this.pc.onconnectionstatechange = () => this.cb.onConnectionState?.(this.pc.connectionState);
+    this.pc.onconnectionstatechange = () => {
+      for (const waiter of [...this.stateWaiters]) waiter();
+      this.cb.onConnectionState?.(this.pc.connectionState);
+    };
   }
 
   /** Serialize one SFU mutation; failures are reported and resolve to undefined. */
@@ -182,6 +190,7 @@ export class SfuTransport {
   pull(
     peerId: string,
     publication: { sessionId: string; tracks: SfuTrackInfo[] },
+    attempt = 0,
   ): Promise<void | undefined> {
     return this.run(async () => {
       if (!this.sessionId) return; // publish failed — nothing to pull into
@@ -210,9 +219,11 @@ export class SfuTransport {
           }),
         ),
       });
+      let got = 0;
       for (const t of res.tracks ?? []) {
         const info = wanted.find((w) => w.trackName === t.trackName);
         if (t.errorCode || !t.mid || !info) continue;
+        got++;
         this.pulled.set(t.mid, {
           peerId,
           source: info.source,
@@ -222,6 +233,46 @@ export class SfuTransport {
         });
       }
       await this.answerIfNeeded(res);
+      // A publisher that is not connected yet is not found: try again shortly.
+      if (got < wanted.length && attempt < PULL_RETRIES) {
+        this.retryPull(peerId, publication, attempt + 1);
+      }
+    });
+  }
+
+  private retryPull(
+    peerId: string,
+    publication: { sessionId: string; tracks: SfuTrackInfo[] },
+    attempt: number,
+  ) {
+    clearTimeout(this.retries.get(peerId));
+    this.retries.set(
+      peerId,
+      setTimeout(() => {
+        this.retries.delete(peerId);
+        if (!this.closed) void this.pull(peerId, publication, attempt);
+      }, 500 * attempt),
+    );
+  }
+
+  /**
+   * Resolves once the SFU link is connected (or failed / timed out). The SFU
+   * only finds a publication after its session connected, so announce then.
+   */
+  whenConnected(timeoutMs = 10_000): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.stateWaiters.delete(check);
+        resolve();
+      };
+      const check = () => {
+        const state = this.pc.connectionState;
+        if (state === 'connected' || state === 'failed' || state === 'closed') done();
+      };
+      const timer = setTimeout(done, timeoutMs);
+      this.stateWaiters.add(check);
+      check();
     });
   }
 
@@ -259,6 +310,8 @@ export class SfuTransport {
 
   /** Stop forwarding a departed peer's tracks (saves egress). */
   dropPeer(peerId: string): Promise<void | undefined> {
+    clearTimeout(this.retries.get(peerId));
+    this.retries.delete(peerId);
     const mids = [...this.pulled].filter(([, p]) => p.peerId === peerId).map(([mid]) => mid);
     if (mids.length === 0) return Promise.resolve();
     for (const mid of mids) this.pulled.delete(mid);
@@ -282,6 +335,8 @@ export class SfuTransport {
 
   close() {
     if (this.closed) return;
+    for (const timer of this.retries.values()) clearTimeout(timer);
+    this.retries.clear();
     const local = [...this.senders.values()].map((t) => t.mid).filter((m): m is string => !!m);
     // Best-effort: subscribers stop receiving now instead of on ICE timeout.
     if (this.sessionId && local.length > 0) {
