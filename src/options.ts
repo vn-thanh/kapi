@@ -117,6 +117,12 @@ export const DEFAULT_LABELS: Required<KapiUiLabels> = {
   connectionLost: 'Connection lost',
   connectionUnknown: 'Connecting…',
   roomFull: 'This call is full',
+  peerJoined: '{name} joined',
+  knock: '{name} wants to join',
+  accept: 'Accept',
+  reject: 'Reject',
+  waiting: 'Waiting for someone to let you in…',
+  rejected: 'Your request to join was declined',
 };
 
 export type ResolvedConnectionQuality = {

@@ -303,7 +303,18 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
   soundGate.className = 'kapi-sound-gate hidden';
   soundGate.textContent = labels.enableSound;
 
-  root.append(main, pane, settingsEl, reactPanel, bgPanel, bar, overflowMenu, toast, soundGate);
+  // Join requests waiting for an answer, and our own wait to be let in.
+  const knocks = document.createElement('div');
+  knocks.className = 'kapi-knocks';
+  knocks.setAttribute('role', 'alert');
+  const waiting = document.createElement('div');
+  waiting.className = 'kapi-waiting hidden';
+  waiting.setAttribute('role', 'status');
+  waiting.textContent = labels.waiting;
+
+  root.append(
+    main, pane, settingsEl, reactPanel, bgPanel, bar, overflowMenu, waiting, knocks, toast, soundGate,
+  );
   parent.appendChild(root);
 
   const tiles = new Map<string, Tile>();
@@ -1191,13 +1202,28 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
       showToast(labels.bgUnsupported);
       return;
     }
+    const prev = bgMode;
     bgMode = mode;
     paintBgPicker();
     updateToolbarLabels();
-    void room.setBackground(mode).catch(reportError);
+    const target = room;
+    void target.setBackground(mode).catch((err) => {
+      reportError(err);
+      // Do not show an effect that is not running: back to the previous one,
+      // never straight to the bare camera. A newer pick wins.
+      if (disposed || bgMode !== mode || mode === prev) return;
+      bgMode = prev;
+      paintBgPicker();
+      updateToolbarLabels();
+      void settings.refreshIfOpen();
+      void target.setBackground(prev).catch(reportError);
+    });
     bgPanel.classList.add('hidden');
     if (mode === 'none' || mode === 'blur' || mode === 'remove') {
       persist({ effects: { background: mode as PersistedBackgroundMode } });
+    } else {
+      // The picked file cannot be stored: next time start blurred, never exposed.
+      persist({ effects: { background: 'blur' } });
     }
   }
 
@@ -1229,6 +1255,35 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
   });
   bgPanel.append(bgImageBtn, bgFile);
   paintBgPicker();
+
+  function removeKnock(peerId: string) {
+    for (const el of knocks.querySelectorAll<HTMLElement>('.kapi-knock')) {
+      if (el.dataset.peerId === peerId) el.remove();
+    }
+  }
+
+  function showKnock(peerId: string, displayName?: string) {
+    removeKnock(peerId);
+    const card = document.createElement('div');
+    card.className = 'kapi-knock';
+    card.dataset.peerId = peerId;
+    const text = document.createElement('span');
+    text.textContent = labels.knock.replace('{name}', () => displayName?.trim() || peerId);
+    card.append(text);
+    for (const allow of [false, true]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.knock = allow ? 'accept' : 'reject';
+      b.textContent = allow ? labels.accept : labels.reject;
+      b.addEventListener('click', () => {
+        unlockSound();
+        room?.answerKnock(peerId, allow);
+        card.remove();
+      });
+      card.append(b);
+    }
+    knocks.append(card);
+  }
 
   function applyConnectionQuality(peerId: string, quality: ConnectionQuality) {
     peerQuality.set(peerId, quality);
@@ -1765,8 +1820,20 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
         r.on('tracks-reset', ({ peerId }) => {
           remoteStreams.delete(peerId);
         }),
-        r.on('room-full', () => {
-          showToast(labels.roomFull);
+        r.on('waiting', () => waiting.classList.remove('hidden')),
+        r.on('admitted', () => waiting.classList.add('hidden')),
+        r.on('peer-arrived', ({ peerId, displayName }) => {
+          if (options.joinNotice) {
+            showToast(labels.peerJoined.replace('{name}', () => displayName?.trim() || peerId), false);
+          }
+        }),
+        r.on('knock', ({ peerId, displayName }) => {
+          if (options.knockPrompt !== false) showKnock(peerId, displayName);
+        }),
+        r.on('knock-end', ({ peerId }) => removeKnock(peerId)),
+        r.on('room-full', ({ reason }) => {
+          waiting.classList.add('hidden');
+          showToast(reason === 'rejected' ? labels.rejected : labels.roomFull);
           setTimeout(() => dispose(), 2500);
         }),
         r.on('reaction', ({ emoji }) => spawnReactionFloat(emoji)),

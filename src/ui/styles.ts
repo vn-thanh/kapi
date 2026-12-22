@@ -966,6 +966,77 @@ export function injectStyles() {
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 
+/* ---------- join requests ---------- */
+.kapi-knocks {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(420px, calc(100% - 24px));
+  max-height: 50%;
+  overflow-y: auto;
+}
+.kapi-knocks:empty {
+  display: none;
+}
+.kapi-knock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 14px;
+  background: rgba(20, 26, 33, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+}
+.kapi-knock span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kapi-knock button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  font: inherit;
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+}
+.kapi-knock button[data-knock='accept'] {
+  background: var(--kapi-accent, #3b82f6);
+  color: #fff;
+}
+.kapi-knock button:focus-visible {
+  outline: 2px solid var(--kapi-fg, #f5f5f5);
+  outline-offset: 2px;
+}
+.kapi-waiting {
+  position: absolute;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  max-width: calc(100% - 24px);
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgba(20, 26, 33, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 14px;
+  text-align: center;
+  pointer-events: none;
+}
+.kapi-waiting.hidden {
+  display: none;
+}
+
 /* ---------- sound gate ---------- */
 .kapi-sound-gate {
   position: absolute;

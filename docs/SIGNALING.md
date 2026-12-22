@@ -74,6 +74,36 @@ Use `@vn-thanh/kapi` headless (`KapiRoom`) or `@vn-thanh/kapi/ui` (`mount`). Pas
 
 Built-in helpers for demos only: `createBroadcastSignalAdapter`, `createLocalSignalBus`.
 
+## Approving joins (optional)
+
+The relay decides which joins need approval; a relay that never sends these
+messages keeps the open-door behavior.
+
+```ts
+type SignalMessage =
+  // …
+  | { type: 'join'; …; caps?: { sfu?: boolean; admit?: boolean } } // can answer a knock
+  | { type: 'waiting' }                                   // relay → joiner
+  | { type: 'knock'; peerId; displayName?; avatarUrl? }   // relay → peers in the call
+  | { type: 'admit'; peerId; allow: boolean }             // peer → relay
+  | { type: 'knock-end'; peerId }                         // relay → peers
+```
+
+1. On a `join` that needs approval, hold it: answer `waiting`, send `knock` to
+   the peers in the call. Do **not** broadcast the `join`, send `peers`, or relay
+   anything to or from the waiting client — approval is enforced only by the relay.
+2. Take `admit` only from peers in the call (and allowed to decide, if you have
+   hosts). `allow: true` → run the normal join (`peers` + broadcast `join`);
+   `false` → answer `{ type: 'full', reason: 'rejected' }`.
+3. Then, or when the waiting client leaves or disconnects, send `knock-end` so
+   the other peers drop the request.
+4. Send pending `knock`s to peers who join meanwhile. If nobody in the call has
+   `caps.admit` (older clients), nobody can answer: admit or refuse yourself.
+
+The built-in UI shows the request, the wait and the refusal; headless apps use
+the `knock`, `knock-end`, `waiting`, `admitted` and `room-full` events with
+`room.answerKnock(peerId, allow)`.
+
 ## SFU rooms (optional)
 
 A mesh costs every peer one upload per other peer, so past ~5 people a room

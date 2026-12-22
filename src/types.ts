@@ -74,8 +74,16 @@ export type SignalMessage =
       displayName?: string;
       avatarUrl?: string;
       /** What this client can do; `sfu` = it can follow a mesh → SFU upgrade. */
-      caps?: { sfu?: boolean };
+      caps?: { sfu?: boolean; /** Can answer a `knock`. */ admit?: boolean };
     }
+  /** Relay → joiner: someone in the call has to let you in first. */
+  | { type: 'waiting' }
+  /** Relay → peers: this person waits to be let in. */
+  | { type: 'knock'; peerId: string; displayName?: string; avatarUrl?: string }
+  /** Relay → peers: answered by someone, or the person gave up. */
+  | { type: 'knock-end'; peerId: string }
+  /** Peer → relay: the answer to a `knock`. */
+  | { type: 'admit'; peerId: string; allow: boolean; from?: string }
   | { type: 'leave'; peerId: string }
   | { type: 'offer'; sdp: string; to: string; from?: string }
   | { type: 'answer'; sdp: string; to: string; from?: string }
@@ -89,7 +97,7 @@ export type SignalMessage =
    * their P2P links.
    */
   | { type: 'mode'; mode: KapiTopology }
-  /** Relay → joiner: not admitted (room at its cap). */
+  /** Relay → joiner: not admitted (room at its cap, or `reason: 'rejected'`). */
   | { type: 'full'; reason?: string }
   /** Broadcast once published to the SFU (and on re-publish). */
   | { type: 'sfu-tracks'; peerId: string; sessionId: string; tracks: SfuTrackInfo[]; from?: string }
@@ -302,7 +310,17 @@ export interface KapiRoomOptions {
 
 export type RoomEventMap = {
   'peer-joined': { peerId: string; displayName?: string; avatarUrl?: string };
+  /** Someone joined after us (unlike `peer-joined`, not for people already here). */
+  'peer-arrived': { peerId: string; displayName?: string };
   'peer-left': { peerId: string };
+  /** The relay holds this join until someone in the call accepts it. */
+  waiting: undefined;
+  /** The relay let us in (first roster received). */
+  admitted: undefined;
+  /** Someone asks to join: answer with `room.answerKnock(peerId, allow)`. */
+  knock: { peerId: string; displayName?: string; avatarUrl?: string };
+  /** That request is settled: answered by anyone here, or withdrawn. */
+  'knock-end': { peerId: string };
   /**
    * A peer's displayName / avatarUrl changed after join (local `setIdentity`
    * or remote `peer-meta` signal).
@@ -334,7 +352,7 @@ export type RoomEventMap = {
   };
   error: { error: Error };
   hangup: undefined;
-  /** The relay refused this join (room at its cap). The room stays empty. */
+  /** The relay refused this join: room at its cap, or `reason: 'rejected'`. The room stays empty. */
   'room-full': { reason?: string };
   /** The room switched topology (mesh → SFU). */
   mode: { mode: KapiTopology };
@@ -457,10 +475,28 @@ export interface KapiUiLabels {
   connectionUnknown?: string;
   /** Toast when the relay refuses the join (room at its cap). */
   roomFull?: string;
+  /** Toast when someone joins (`joinNotice`); `{name}` is replaced. */
+  peerJoined?: string;
+  /** Request card; `{name}` is replaced. */
+  knock?: string;
+  accept?: string;
+  reject?: string;
+  /** Shown to the person waiting to be let in. */
+  waiting?: string;
+  /** Toast when the request was turned down. */
+  rejected?: string;
 }
 
 export interface KapiMountOptions extends KapiRoomOptions {
   toolbar?: ToolbarButton[];
+  /** Toast when someone joins after you. Default `false`. */
+  joinNotice?: boolean;
+  /**
+   * Accept / Reject card when someone asks to join. Default `true`; only shows
+   * when the relay asks (see docs/SIGNALING.md "Approving joins"). `false` =
+   * handle the room's `knock` event yourself.
+   */
+  knockPrompt?: boolean;
   theme?: KapiUiTheme;
   labels?: KapiUiLabels;
   /** Initial tile layout (default `'grid'`). Switchable at runtime via the

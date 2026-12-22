@@ -178,11 +178,10 @@ export class KapiRoom {
   private async start() {
     // F5 / tab close / navigation: notify the room immediately instead of
     // leaving remote peers to discover the drop via slow ICE timeouts.
-    // pagehide = modern + mobile-safe; beforeunload = legacy fallback
-    // (hangup is idempotent, so firing both is harmless).
+    // Not `beforeunload`: it fires before the user answers a host's "Leave
+    // site?" prompt, so choosing to stay would still end the call.
     if (this.options.leaveOnUnload && typeof window !== 'undefined') {
       window.addEventListener('pagehide', this.onPageUnload);
-      window.addEventListener('beforeunload', this.onPageUnload);
     }
 
     this.unsubSignal = this.options.signal.onMessage((msg) => {
@@ -250,8 +249,7 @@ export class KapiRoom {
       // start() wired up (unload listeners, signal subscription, tracks).
       if (this.options.leaveOnUnload && typeof window !== 'undefined') {
         window.removeEventListener('pagehide', this.onPageUnload);
-        window.removeEventListener('beforeunload', this.onPageUnload);
-      }
+        }
       this.unsubSignal?.();
       this.unsubSignal = null;
       this.closed = true;
@@ -295,9 +293,18 @@ export class KapiRoom {
       peerId: this.options.peerId,
       displayName: this.options.displayName,
       avatarUrl: this.options.avatarUrl,
-      ...(this.options.sfu ? { caps: { sfu: true } } : {}),
+      caps: { ...(this.options.sfu ? { sfu: true } : {}), admit: true },
     });
     this.syncAloneTimer();
+  }
+
+  /**
+   * Answer a `knock`: let that person in or turn them away. The relay enforces
+   * it and tells everyone with `knock-end`.
+   */
+  answerKnock(peerId: string, allow: boolean) {
+    if (this.closed) return;
+    this.signalSend({ type: 'admit', peerId, allow, from: this.options.peerId });
   }
 
   /** Current topology chosen by the relay (`mesh` until it says otherwise). */
@@ -780,28 +787,49 @@ export class KapiRoom {
     if (this.closed) return;
     try {
       switch (msg.type) {
-        case 'join':
+        case 'join': {
           if (typeof msg.peerId !== 'string' || msg.peerId === this.options.peerId) return;
           // A join from an id we already have means the remote instance
           // restarted (F5/crash) and its `leave` never reached us — tear down
           // the stale link first so the fresh offer lands on a clean
           // RTCPeerConnection instead of a zombie one (which could also be
           // mid-ICE-restart with a pending local offer → glare / ignored offer).
-          if (this.peers.has(msg.peerId) || this.sfuPeers.has(msg.peerId)) {
-            this.removePeer(msg.peerId);
-          }
+          const known = this.peers.has(msg.peerId) || this.sfuPeers.has(msg.peerId);
+          if (known) this.removePeer(msg.peerId);
           // Presence only — the joiner receives `peers` and offers to us (avoids
           // glare when 3+ peers join a mesh). Host relay must send `peers`.
           await this.ensurePeer(msg.peerId, {
             displayName: msg.displayName,
             avatarUrl: msg.avatarUrl,
           });
+          if (!known && (this.peers.has(msg.peerId) || this.sfuPeers.has(msg.peerId))) {
+            this.emit('peer-arrived', {
+              peerId: msg.peerId,
+              displayName: this.peerMeta.get(msg.peerId)?.displayName,
+            });
+          }
+          break;
+        }
+        case 'waiting':
+          this.emit('waiting', undefined);
+          break;
+        case 'knock':
+          if (typeof msg.peerId !== 'string' || msg.peerId === this.options.peerId) return;
+          this.emit('knock', {
+            peerId: msg.peerId,
+            displayName: typeof msg.displayName === 'string' ? msg.displayName : undefined,
+            avatarUrl: typeof msg.avatarUrl === 'string' ? msg.avatarUrl : undefined,
+          });
+          break;
+        case 'knock-end':
+          if (typeof msg.peerId === 'string') this.emit('knock-end', { peerId: msg.peerId });
           break;
         case 'leave':
           this.removePeer(msg.peerId);
           break;
         case 'peers':
           if (!Array.isArray(msg.peers)) return;
+          this.emit('admitted', undefined);
           // Joining a room the relay already moved to the SFU: no P2P at all.
           if (msg.mode === 'sfu') void this.enterSfu();
           for (const p of msg.peers) {
@@ -954,6 +982,8 @@ export class KapiRoom {
         await this.publishCameraVideo();
       } catch (err) {
         this.camEnabled = false;
+        // E.g. the background effect failed to load: release the camera (LED off).
+        await this.unpublishCameraVideo();
         this.emit('error', { error: err instanceof Error ? err : new Error(String(err)) });
         return;
       }
@@ -1031,6 +1061,8 @@ export class KapiRoom {
    */
   private async unpublishCameraVideo() {
     if (this.closed) return;
+    // An effect still loading must not publish after the camera went off.
+    this.backgroundSeq++;
     if (this.background) {
       this.background.stop();
       this.background = null;
@@ -1412,11 +1444,11 @@ export class KapiRoom {
   }
 
   async setBackground(mode: BackgroundMode) {
-    if (!this.rawCameraStream || this.closed) return;
+    if (this.closed) return;
     // No camera → getLocalStream fell back to audio-only/empty. There is no
     // video to composite a background onto; changing modes would just spin up
     // a segmenter that waits 3s for dimensions that never arrive.
-    if (this.rawCameraStream.getVideoTracks().length === 0) {
+    if (!this.rawCameraStream?.getVideoTracks().length) {
       this.currentBackground = mode;
       return;
     }
@@ -1453,16 +1485,12 @@ export class KapiRoom {
         targetFps: this.options.deviceAdaptationResolved.preset.effectFps,
       });
     }
-    const processed = await this.background.start(this.rawCameraStream, mode);
-    // A newer setBackground/hangup superseded this start — drop its output
-    // and tear the processor down so a raced start() cannot leave a live
-    // worker/rAF after hangup nulled `this.background`.
+    const background = this.background;
+    const processed = await background.start(this.rawCameraStream, mode);
     if (seq !== this.backgroundSeq || this.closed) {
-      processed.getTracks().forEach((t) => {
-        if (t.kind === 'video') t.stop();
-      });
-      this.background?.stop();
-      this.background = null;
+      // Superseded. A newer effect reuses this processor, so only stop it once
+      // the room dropped it (effect off, camera off, hangup).
+      if (this.background !== background) background.stop();
       return;
     }
     this.localStream = processed;
@@ -1584,7 +1612,6 @@ export class KapiRoom {
     this.backgroundSeq++;
     if (typeof window !== 'undefined') {
       window.removeEventListener('pagehide', this.onPageUnload);
-      window.removeEventListener('beforeunload', this.onPageUnload);
     }
     this.signalSend({ type: 'leave', peerId: this.options.peerId });
     this.unsubSignal?.();

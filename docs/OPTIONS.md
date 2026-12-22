@@ -67,7 +67,7 @@ All options for `KapiRoom.join` and `mount` (UI extends room options).
   // Pass false to disable sampling + `connection-quality` events.
   videoCodec?: string        // e.g. 'video/VP8'
   autoJoin?: boolean         // default true
-  leaveOnUnload?: boolean    // default true — send `leave` on pagehide/beforeunload
+  leaveOnUnload?: boolean    // default true — send `leave` on pagehide
                              // (F5, tab close) so peers drop you instantly instead
                              // of after ICE timeouts. Adapter send must be
                              // unload-safe (keepalive fetch / BroadcastChannel / WS).
@@ -113,6 +113,11 @@ may renegotiate peers.
   toolbar?: Array<'mic'|'cam'|'share'|'react'|'participants'|'layout'|'background'|'settings'|'hangup'>
     // Default omits layout/background — those live in Settings.
     // Pass them here for one-tap toolbar shortcuts.
+  joinNotice?: boolean       // default false — toast when someone joins after you
+  knockPrompt?: boolean      // default true — Accept / Reject card when the relay
+                             // asks to approve a join (docs/SIGNALING.md
+                             // "Approving joins"). false = handle `knock` yourself
+                             // and call room.answerKnock(peerId, allow)
   layout?: 'grid' | 'spotlight' | 'sidebar'  // default 'grid' — initial tile layout.
                                              // Switch at runtime via the 'layout'
                                              // toolbar button (cycles) or
