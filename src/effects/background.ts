@@ -22,7 +22,7 @@ type WorkerMode = 'blur' | 'remove' | 'image';
  * can join a call without an import map until blur/remove is used.
  *
  * Re-entrancy: `start()` may be called while already running (device switch,
- * mode change). It always cancels the previous rAF loop and stops the old
+ * mode change). It always cancels the previous frame loop and stops the old
  * captureStream video track first — previously each start spawned another
  * loop, so repeated calls stacked loops, fired duplicate MediaPipe
  * inferences with colliding timestamps, and leaked encoder tracks.
@@ -32,7 +32,8 @@ export class BackgroundProcessor {
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
   private outStream: MediaStream | null = null;
-  private raf = 0;
+  private ticker: Worker | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   private mode: BackgroundMode = 'none';
   private bgImage: HTMLImageElement | null = null;
   private running = false;
@@ -42,6 +43,8 @@ export class BackgroundProcessor {
   /** Min ms between MediaPipe frames (device-tier fps). */
   private readonly minFrameMs: number;
   private readonly targetFps: number;
+  /** Latest start() wins: an older one still loading must not touch shared state. */
+  private startSeq = 0;
   /** Bumped by stop() so a model load it interrupted can be detected. */
   private generation = 0;
 
@@ -208,28 +211,20 @@ export class BackgroundProcessor {
 
   async start(source: MediaStream, mode: BackgroundMode): Promise<MediaStream> {
     const gen = this.generation;
-    this.mode = mode;
-    if (typeof mode === 'object' && mode.image) {
-      this.bgImage = await loadImage(mode.image);
-    } else {
-      this.bgImage = null;
-    }
-    if (gen !== this.generation) {
-      return new MediaStream(source.getAudioTracks());
-    }
+    const seq = ++this.startSeq;
+    const stale = () => gen !== this.generation || seq !== this.startSeq;
+    const bgImage =
+      typeof mode === 'object' && mode.image ? await loadImage(mode.image) : null;
+    if (stale()) return new MediaStream(source.getAudioTracks());
 
     const workerOk = await this.ensureWorker();
-    if (gen !== this.generation) {
-      return new MediaStream(source.getAudioTracks());
-    }
+    if (stale()) return new MediaStream(source.getAudioTracks());
     if (!workerOk) {
       const seg = await this.ensureSegmenter();
-      if (gen !== this.generation || !seg) {
-        return new MediaStream(source.getAudioTracks());
-      }
-    } else if (this.worker && this.bgImage) {
-      const bmp = await createImageBitmap(this.bgImage);
-      if (gen !== this.generation) {
+      if (stale() || !seg) return new MediaStream(source.getAudioTracks());
+    } else if (this.worker && bgImage) {
+      const bmp = await createImageBitmap(bgImage);
+      if (stale()) {
         bmp.close();
         return new MediaStream(source.getAudioTracks());
       }
@@ -238,6 +233,10 @@ export class BackgroundProcessor {
       this.worker.postMessage({ type: 'setBgImage', bitmap: null });
     }
 
+    // Only now: a running effect keeps its own mode + image until the new one is ready.
+    this.mode = mode;
+    this.bgImage = bgImage;
+
     if (!this.video) {
       this.video = document.createElement('video');
       this.video.muted = true;
@@ -245,13 +244,9 @@ export class BackgroundProcessor {
     }
     this.video.srcObject = source;
     await this.video.play();
-    if (gen !== this.generation) {
-      return new MediaStream(source.getAudioTracks());
-    }
+    if (stale()) return new MediaStream(source.getAudioTracks());
     await waitForVideoDimensions(this.video);
-    if (gen !== this.generation || !this.video) {
-      return new MediaStream(source.getAudioTracks());
-    }
+    if (stale() || !this.video) return new MediaStream(source.getAudioTracks());
 
     const w = this.video.videoWidth || 640;
     const h = this.video.videoHeight || 480;
@@ -297,13 +292,30 @@ export class BackgroundProcessor {
   private startLoop() {
     this.stopLoop();
     this.running = true;
-    this.raf = requestAnimationFrame(this.loop);
+    this.ticker = createTicker();
+    if (this.ticker) {
+      this.ticker.onmessage = this.loop;
+      // Blocked by CSP: fall back to page timers (throttled while hidden).
+      this.ticker.onerror = () => {
+        this.ticker?.terminate();
+        this.ticker = null;
+        if (this.running) this.schedule(0);
+      };
+    }
+    this.schedule(0);
+  }
+
+  /** One tick at a time, so slow inference drops frames instead of queueing them. */
+  private schedule(ms: number) {
+    if (this.ticker) this.ticker.postMessage(ms);
+    else this.timer = setTimeout(this.loop, ms);
   }
 
   private stopLoop() {
     this.running = false;
-    cancelAnimationFrame(this.raf);
-    this.raf = 0;
+    this.ticker?.terminate();
+    this.ticker = null;
+    clearTimeout(this.timer);
   }
 
   stop() {
@@ -345,14 +357,11 @@ export class BackgroundProcessor {
     const { video, canvas } = this;
     if (!this.running || !video || !canvas || !this.ctx) return;
     const now = performance.now();
-    if (now - this.lastTs < this.minFrameMs) {
-      this.raf = requestAnimationFrame(this.loop);
-      return;
-    }
     if (
       video.readyState >= 2 &&
       video.videoWidth > 0 &&
-      video.videoHeight > 0
+      video.videoHeight > 0 &&
+      now > this.lastTs
     ) {
       this.lastTs = now;
       if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
@@ -397,7 +406,7 @@ export class BackgroundProcessor {
         this.ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       }
     }
-    this.raf = requestAnimationFrame(this.loop);
+    this.schedule(Math.max(0, this.minFrameMs - (performance.now() - now)));
   };
 
   private paint(result: ImageSegmenterResult) {
@@ -469,6 +478,25 @@ export class BackgroundProcessor {
 
     ctx.drawImage(this.personCanvas, 0, 0);
     for (const m of masks) m.close();
+  }
+}
+
+/**
+ * Frame clock on a Worker: requestAnimationFrame stops and page timers slow to
+ * 1 Hz in a hidden tab / minimized window, which froze the video peers receive.
+ */
+function createTicker(): Worker | null {
+  try {
+    const url = URL.createObjectURL(
+      new Blob(['onmessage=(e)=>setTimeout(()=>postMessage(0),e.data)'], {
+        type: 'text/javascript',
+      }),
+    );
+    const worker = new Worker(url);
+    URL.revokeObjectURL(url);
+    return worker;
+  } catch {
+    return null;
   }
 }
 
