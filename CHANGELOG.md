@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project is maintained by [release-please](https://github.com/googleapis/release-please) — future entries are generated automatically from Conventional Commits.
 
+## [1.6.0](https://github.com/vn-thanh/kapi/compare/v1.5.2...v1.6.0) (2026-12-22)
+
+
+### Features
+
+* **ui:** approve joins and announce new participants ([9686dca](https://github.com/vn-thanh/kapi/commit/9686dca00073b2bf690f078cf6d1d1bfd4992608))
+
+
+### Bug Fixes
+
+* **core:** hang up on pagehide only, not on beforeunload, so staying on the "Leave site?" prompt keeps the call ([9686dca](https://github.com/vn-thanh/kapi/commit/9686dca00073b2bf690f078cf6d1d1bfd4992608))
+* **core:** turn the camera off when starting it fails halfway ([9686dca](https://github.com/vn-thanh/kapi/commit/9686dca00073b2bf690f078cf6d1d1bfd4992608))
+* **effects:** keep the background effect alive in hidden windows and across quick switches ([2e5d1a7](https://github.com/vn-thanh/kapi/commit/2e5d1a78e47802fb4da2ddf2371947c5623298a4))
+
 ## [1.5.2](https://github.com/vn-thanh/kapi/compare/v1.5.1...v1.5.2) (2026-12-07)
 
 
