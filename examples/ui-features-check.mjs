@@ -205,7 +205,57 @@ async function main() {
     assert.deepEqual(await video(), { state: 'live', canvas: false }, 'camera restored');
     console.log('ok: background load failure');
 
-    // 7. `beforeunload` is not a departure (the user may choose to stay)
+    // 7. call clock, people cap, warning and time limit, all driven by the relay
+    await p.evaluate(() => {
+      window.ended = 0;
+      const relay = { fn: null };
+      window.limited = relay;
+      document.getElementById('c').innerHTML = '';
+      window.join('c', 'p9', 'Cy', {
+        callInfo: true,
+        timeWarningsMs: [2500],
+        onHangup: () => window.ended++,
+        signal: {
+          onMessage(fn) { relay.fn = fn; return () => {}; },
+          send(m) {
+            if (m.type !== 'join') return;
+            // 12:34 into an hour-long call that allows 25 people.
+            relay.fn({ type: 'peers', peers: [], limits: { maxPeople: 25, elapsedMs: 754_000, remainingMs: 2_846_000 } });
+          },
+        },
+      });
+    });
+    await p.locator('#c .kapi-info-time', { hasText: /^12:3\d \/ 1:00:00$/ }).waitFor();
+    await p.locator('#c .kapi-info-people', { hasText: '1/25' }).waitFor();
+    await shot('limits');
+    // Lifted, then cut short.
+    await p.evaluate(() => window.limited.fn({ type: 'limits', limits: { remainingMs: null, maxPeople: null } }));
+    await p.locator('#c .kapi-info-time', { hasText: /^12:3\d$/ }).waitFor();
+    await p.locator('#c .kapi-info-people', { hasText: /^1$/ }).waitFor();
+    assert.equal(await p.locator('#c .kapi-info[data-ending]').count(), 0);
+    await p.evaluate(() => window.limited.fn({ type: 'limits', limits: { remainingMs: 3500 } }));
+    await p.locator('#c .kapi-toast', { hasText: 'ends in 1 min' }).waitFor();
+    await p.locator('#c .kapi-info[data-ending="now"]').waitFor();
+    await p.locator('#c .kapi-ended', { hasText: 'time limit' }).waitFor();
+    await shot('time-up');
+    assert.equal(await p.evaluate(() => window.ended), 0, 'the reason stays up before the host closes');
+    await p.waitForFunction(() => window.ended === 1);
+    assert.equal(await p.locator('#c .kapi-root').count(), 0);
+    // No relay: the option alone ends the call.
+    const alone = await p.evaluate(async () => {
+      let ended = false;
+      const r = await new Promise((onReady) => window.join('c', 'p10', 'Di', {
+        timeLimitMs: 700, onReady, signal: { onMessage: () => () => {}, send() {} },
+      }));
+      r.on('time-limit', () => { ended = true; });
+      await new Promise((f) => setTimeout(f, 1500));
+      return ended;
+    });
+    assert.ok(alone, 'timeLimitMs works without relay limits');
+    assert.equal(await p.locator('#a .kapi-info:not(.hidden)').count(), 0, 'readout is opt-in');
+    console.log('ok: call limits');
+
+    // 8. `beforeunload` is not a departure (the user may choose to stay)
     const left = await p.evaluate(() => {
       window.dispatchEvent(new Event('beforeunload'));
       const early = window.sent.some((m) => m.id === 'p1' && m.type === 'leave');

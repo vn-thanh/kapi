@@ -77,6 +77,12 @@ All options for `KapiRoom.join` and `mount` (UI extends room options).
                              // `mode: 'sfu'` (publish once, pull everyone, simulcast)
   aloneTimeoutMs?: number    // hang up after this long alone in the room (fires
                              // `alone-timeout` first). Default off
+  timeLimitMs?: number       // end the call this long after it started (fires
+                             // `time-limit` first). Default off. A relay that sends
+                             // `limits` wins (docs/SIGNALING.md "Call limits");
+                             // without one each client counts from its own join
+  timeWarningsMs?: number[]  // time left at which `time-warning` fires.
+                             // Default [300_000, 60_000]; [] = never
 }
 ```
 
@@ -114,6 +120,10 @@ may renegotiate peers.
     // Default omits layout/background — those live in Settings.
     // Pass them here for one-tap toolbar shortcuts.
   joinNotice?: boolean       // default false — toast when someone joins after you
+  callInfo?: boolean | { time?: boolean; people?: boolean }
+                             // default false — readout in the top corner: call time
+                             // (`12:34`, or `12:34 / 60:00` with a time limit) and
+                             // people (`3`, or `3/25` with a cap). true = both
   knockPrompt?: boolean      // default true — Accept / Reject card when the relay
                              // asks to approve a join (docs/SIGNALING.md
                              // "Approving joins"). false = handle `knock` yourself
@@ -233,6 +243,9 @@ picker remains a quick shortcut and writes the same store.
 | `tracks-reset` | `{ peerId }` | That peer's media moved to a new link (mesh → SFU): drop the tracks you merged for it; its new `track` events follow. The built-in UI rebinds the tile |
 | `room-full` | `{ reason? }` | The relay refused the join (`full` message). The built-in UI shows `labels.roomFull` and leaves |
 | `alone-timeout` | — | Alone for `aloneTimeoutMs`; `hangup` follows |
+| `limits` | `{ startedAt, endsAt, maxPeople }` | The call's clock or caps are known or changed. `room.limits` reads them; `endsAt` / `maxPeople` are `null` without a limit |
+| `time-warning` | `{ remainingMs }` | The call ends soon (`timeWarningsMs`). The built-in UI shows `labels.timeWarning` |
+| `time-limit` | — | Time is up; `hangup` follows. The built-in UI covers the call with `labels.timeUp` for 4 s, then calls `onHangup` |
 | `sfu-failed` | `{ error }` | The SFU session could not start or its connection failed: this peer has no SFU media any more. Rejoin with a fresh room (`hangup` + `join`, or dispose + mount) |
 
 ### Notable methods

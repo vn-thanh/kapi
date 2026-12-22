@@ -9,6 +9,8 @@ import type {
   SfuPublication,
   SfuSource,
   SfuTrackInfo,
+  RoomLimits,
+  SignalLimits,
   SignalMessage,
   SignalPeer,
 } from '../types';
@@ -102,6 +104,10 @@ export class KapiRoom {
   private outboundVideo: MediaStreamTrack | null | undefined = undefined;
   private relayReported = false;
   private aloneTimer: ReturnType<typeof setTimeout> | null = null;
+  private callLimits: RoomLimits = { startedAt: null, endsAt: null, maxPeople: null };
+  private limitTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The relay set the end time (or lifted it): `timeLimitMs` no longer counts. */
+  private relayTimed = false;
 
   private constructor(opts: KapiRoomOptions) {
     this.options = resolveRoomOptions(opts);
@@ -296,6 +302,57 @@ export class KapiRoom {
       caps: { ...(this.options.sfu ? { sfu: true } : {}), admit: true },
     });
     this.syncAloneTimer();
+    this.applyLimits();
+  }
+
+  /** The call's clock and caps, as the relay (or `timeLimitMs`) set them. */
+  get limits(): RoomLimits {
+    return { ...this.callLimits };
+  }
+
+  /** Merge what the relay sent; without a relay clock the call starts now. */
+  private applyLimits(raw?: SignalLimits) {
+    if (this.closed) return;
+    const now = Date.now();
+    const valid = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+    const l = this.callLimits;
+    if (valid(raw?.elapsedMs)) l.startedAt = now - raw.elapsedMs;
+    l.startedAt ??= now;
+    if (raw?.remainingMs === null) l.endsAt = null;
+    else if (valid(raw?.remainingMs)) l.endsAt = now + raw.remainingMs;
+    else if (!this.relayTimed && this.options.timeLimitMs) {
+      l.endsAt = l.startedAt + this.options.timeLimitMs;
+    }
+    if (raw?.remainingMs !== undefined) this.relayTimed = true;
+    if (raw?.maxPeople === null) l.maxPeople = null;
+    else if (valid(raw?.maxPeople)) l.maxPeople = raw.maxPeople;
+    this.emit('limits', this.limits);
+    this.armLimitTimer();
+  }
+
+  /** Sleep until the next warning, or the end. */
+  private armLimitTimer() {
+    if (this.limitTimer !== null) clearTimeout(this.limitTimer);
+    this.limitTimer = null;
+    const { endsAt } = this.callLimits;
+    if (endsAt === null || this.closed) return;
+    const left = endsAt - Date.now();
+    const next = Math.max(0, ...(this.options.timeWarningsMs ?? []).filter((w) => w > 0 && w < left));
+    // Browsers fire a longer timeout at once (32-bit): wake up and look again.
+    const wait = Math.min(Math.max(0, left - next), 2 ** 31 - 1);
+    this.limitTimer = setTimeout(() => {
+      this.limitTimer = null;
+      if (this.closed) return;
+      const remainingMs = endsAt - Date.now();
+      if (remainingMs <= 0) {
+        this.emit('time-limit', undefined);
+        void this.hangup();
+        return;
+      }
+      // A laptop waking up past a warning still gets it, with the real time left.
+      if (next > 0 && remainingMs <= next) this.emit('time-warning', { remainingMs });
+      this.armLimitTimer();
+    }, wait);
   }
 
   /**
@@ -811,6 +868,10 @@ export class KapiRoom {
           break;
         }
         case 'waiting':
+          // Not in the call yet: its clock starts when we are let in.
+          if (this.limitTimer !== null) clearTimeout(this.limitTimer);
+          this.limitTimer = null;
+          this.callLimits = { startedAt: null, endsAt: null, maxPeople: null };
           this.emit('waiting', undefined);
           break;
         case 'knock':
@@ -830,6 +891,7 @@ export class KapiRoom {
         case 'peers':
           if (!Array.isArray(msg.peers)) return;
           this.emit('admitted', undefined);
+          this.applyLimits(msg.limits);
           // Joining a room the relay already moved to the SFU: no P2P at all.
           if (msg.mode === 'sfu') void this.enterSfu();
           for (const p of msg.peers) {
@@ -845,6 +907,9 @@ export class KapiRoom {
             await this.ensurePeer(p.peerId, meta);
             await this.negotiate(p.peerId);
           }
+          break;
+        case 'limits':
+          this.applyLimits(msg.limits);
           break;
         case 'mode':
           if (msg.mode === 'sfu') void this.enterSfu();
@@ -1631,6 +1696,8 @@ export class KapiRoom {
     this.restartAttempts.clear();
     if (this.aloneTimer !== null) clearTimeout(this.aloneTimer);
     this.aloneTimer = null;
+    if (this.limitTimer !== null) clearTimeout(this.limitTimer);
+    this.limitTimer = null;
     // Close the SFU link first: per-peer dropPeer calls are moot after this.
     this.sfu?.close();
     this.sfu = null;

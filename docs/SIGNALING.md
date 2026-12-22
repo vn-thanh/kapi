@@ -74,6 +74,32 @@ Use `@vn-thanh/kapi` headless (`KapiRoom`) or `@vn-thanh/kapi/ui` (`mount`). Pas
 
 Built-in helpers for demos only: `createBroadcastSignalAdapter`, `createLocalSignalBus`.
 
+## Call limits (optional)
+
+The relay knows when the call started and what it allows, so it can tell every
+client. Without these messages the call has no caps to show and the clock starts
+at each client's own join.
+
+```ts
+type SignalLimits = {
+  maxPeople?: number | null;   // people in the call, the joiner included
+  elapsedMs?: number;          // how long the call has been running
+  remainingMs?: number | null; // time left before it ends
+};
+type SignalMessage =
+  // …
+  | { type: 'peers'; …; limits?: SignalLimits }  // relay → joiner
+  | { type: 'limits'; limits: SignalLimits }     // relay → peers, changed mid-call
+```
+
+- Times are durations, not dates: device clocks are often wrong. Keep the start
+  time on the relay so a rejoin does not reset it.
+- An omitted field keeps its value, `null` lifts that limit.
+- **People:** the relay enforces it, by answering the join with `full`.
+- **Time:** every client warns, then hangs up by itself when `remainingMs` runs
+  out. A relay that must not trust clients also stops relaying (and closes the
+  SFU sessions) at that point.
+
 ## Approving joins (optional)
 
 The relay decides which joins need approval; a relay that never sends these

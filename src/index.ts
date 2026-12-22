@@ -32,6 +32,7 @@ export {
   DEFAULT_MODEL_URL,
   DEFAULT_TOOLBAR,
   DEFAULT_THEME,
+  DEFAULT_TIME_WARNINGS_MS,
   DEFAULT_LABELS,
   DEFAULT_VIDEO,
   resolveRoomOptions,
@@ -58,7 +59,9 @@ export type {
 export type {
   BackgroundMode,
   SignalAdapter,
+  SignalLimits,
   SignalMessage,
+  RoomLimits,
   SignalPeer,
   KapiRoomOptions,
   KapiMediaOptions,

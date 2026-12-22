@@ -36,6 +36,8 @@ export const DEFAULT_MODEL_URL =
 /** Default chrome: frequent in-call actions + Settings (layout / background
  *  live there). Hosts can still add `'layout'` / `'background'` for one-tap
  *  shortcuts via `toolbar`. */
+export const DEFAULT_TIME_WARNINGS_MS = [5 * 60_000, 60_000];
+
 export const DEFAULT_TOOLBAR: ToolbarButton[] = [
   'mic',
   'cam',
@@ -123,6 +125,8 @@ export const DEFAULT_LABELS: Required<KapiUiLabels> = {
   reject: 'Reject',
   waiting: 'Waiting for someone to let you in…',
   rejected: 'Your request to join was declined',
+  timeWarning: 'This call ends in {minutes} min',
+  timeUp: 'This call has reached its time limit',
 };
 
 export type ResolvedConnectionQuality = {
@@ -207,6 +211,7 @@ export function resolveRoomOptions(opts: KapiRoomOptions): Required<
     polite: opts.polite ?? true,
     autoJoin: opts.autoJoin ?? true,
     leaveOnUnload: opts.leaveOnUnload ?? true,
+    timeWarningsMs: opts.timeWarningsMs ?? DEFAULT_TIME_WARNINGS_MS,
     adaptive: opts.adaptive ?? true,
     connectionQualityResolved: resolveConnectionQuality(opts.connectionQuality),
     deviceAdaptationResolved,

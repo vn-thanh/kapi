@@ -1037,6 +1037,59 @@ export function injectStyles() {
   display: none;
 }
 
+/* ---------- call time and people ---------- */
+.kapi-info {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.kapi-info.hidden {
+  display: none;
+}
+.kapi-info-people {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.kapi-info-people svg {
+  width: 14px;
+  height: 14px;
+}
+.kapi-info[data-ending='soon'] .kapi-info-time {
+  color: #fde68a;
+}
+.kapi-info[data-ending='now'] .kapi-info-time {
+  color: #fca5a5;
+}
+.kapi-ended {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.85);
+  font-size: 16px;
+  text-align: center;
+}
+.kapi-ended.hidden {
+  display: none;
+}
+
 /* ---------- sound gate ---------- */
 .kapi-sound-gate {
   position: absolute;

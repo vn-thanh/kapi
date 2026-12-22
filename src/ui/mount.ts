@@ -312,8 +312,29 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
   waiting.setAttribute('role', 'status');
   waiting.textContent = labels.waiting;
 
+  // Call time and people count (Google Meet-style readout).
+  const infoOpt = options.callInfo;
+  const showTime = infoOpt === true || (typeof infoOpt === 'object' && !!infoOpt.time);
+  const showPeople = infoOpt === true || (typeof infoOpt === 'object' && !!infoOpt.people);
+  const info = document.createElement('div');
+  info.className = 'kapi-info hidden';
+  const infoTime = document.createElement('span');
+  infoTime.className = 'kapi-info-time';
+  infoTime.setAttribute('role', 'timer');
+  const infoPeople = document.createElement('span');
+  infoPeople.className = 'kapi-info-people';
+  infoPeople.innerHTML = toolbarIconHtml('participants');
+  const infoCount = document.createElement('span');
+  infoPeople.append(infoCount);
+  if (showTime) info.append(infoTime);
+  if (showPeople) info.append(infoPeople);
+  // Covers the finished call so people learn why it ended.
+  const ended = document.createElement('div');
+  ended.className = 'kapi-ended hidden';
+  ended.setAttribute('role', 'alert');
+
   root.append(
-    main, pane, settingsEl, reactPanel, bgPanel, bar, overflowMenu, waiting, knocks, toast, soundGate,
+    main, pane, settingsEl, reactPanel, bgPanel, bar, overflowMenu, info, waiting, knocks, toast, soundGate, ended,
   );
   parent.appendChild(root);
 
@@ -340,6 +361,7 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
   let soundUnlocked = false;
   let room: KapiRoom | null = null;
   let disposed = false;
+  let timeUp = false;
   let bgMode: BackgroundMode = resolvedBg;
   /** Blob URL of the user-picked background image (revoked on re-pick). */
   let bgImageUrl: string | null = null;
@@ -1315,14 +1337,56 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     return chip;
   }
 
+  /** `3`, or `3/25` when the call has a cap. */
+  function peopleText(): string {
+    const max = room?.limits.maxPeople;
+    const count = room?.participants.length ?? 1;
+    return max ? `${count}/${max}` : String(count);
+  }
+
+  function clockText(ms: number): string {
+    const s = Math.floor(Math.max(0, ms) / 1000);
+    const two = (n: number) => String(n).padStart(2, '0');
+    const h = Math.floor(s / 3600);
+    const m = Math.floor(s / 60) % 60;
+    return h > 0 ? `${h}:${two(m)}:${two(s % 60)}` : `${two(m)}:${two(s % 60)}`;
+  }
+
+  function renderInfo() {
+    const limits = room?.limits;
+    if (!limits || limits.startedAt === null) {
+      info.classList.add('hidden');
+      return;
+    }
+    info.classList.remove('hidden');
+    infoCount.textContent = peopleText();
+    infoPeople.title = labels.participants;
+    const { startedAt, endsAt } = limits;
+    const now = Date.now();
+    infoTime.textContent =
+      endsAt === null
+        ? clockText(now - startedAt)
+        : `${clockText(Math.min(now, endsAt) - startedAt)} / ${clockText(endsAt - startedAt)}`;
+    // Amber from the first warning on, red from the last one.
+    const warnings = room?.options.timeWarningsMs ?? [];
+    const left = endsAt === null ? Infinity : endsAt - now;
+    if (!warnings.length || left > Math.max(...warnings)) delete info.dataset.ending;
+    else info.dataset.ending = left <= Math.min(...warnings) ? 'now' : 'soon';
+  }
+  if (showTime || showPeople) {
+    const infoTimer = setInterval(renderInfo, 1000);
+    unsubs.push(() => clearInterval(infoTimer));
+  }
+
   function renderParticipants() {
     if (!room) return;
+    if (showTime || showPeople) renderInfo();
     pane.innerHTML = '';
     const h = document.createElement('h3');
     h.textContent = labels.participants;
     const count = document.createElement('span');
     count.className = 'kapi-count';
-    count.textContent = String(room.participants.length);
+    count.textContent = peopleText();
     h.appendChild(count);
     pane.appendChild(h);
     const ul = document.createElement('ul');
@@ -1831,6 +1895,16 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
           if (options.knockPrompt !== false) showKnock(peerId, displayName);
         }),
         r.on('knock-end', ({ peerId }) => removeKnock(peerId)),
+        r.on('limits', () => renderParticipants()),
+        r.on('time-warning', ({ remainingMs }) => {
+          const minutes = String(Math.max(1, Math.round(remainingMs / 60_000)));
+          showToast(labels.timeWarning.replace('{minutes}', minutes), false);
+        }),
+        r.on('time-limit', () => {
+          timeUp = true;
+          ended.textContent = labels.timeUp;
+          ended.classList.remove('hidden');
+        }),
         r.on('room-full', ({ reason }) => {
           waiting.classList.add('hidden');
           showToast(reason === 'rejected' ? labels.rejected : labels.roomFull);
@@ -1879,7 +1953,11 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
         r.on('error', ({ error }) => reportError(error)),
         // External hangup (API, unload hook) also tears the UI down;
         // dispose() is the single onHangup dispatch point.
-        r.on('hangup', () => dispose()),
+        // Out of time: leave the reason on screen for a moment first.
+        r.on('hangup', () => {
+          if (timeUp) setTimeout(() => dispose(), 4000);
+          else dispose();
+        }),
       );
 
       if (options.autoJoin !== false) r.announce();

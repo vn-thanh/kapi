@@ -67,6 +67,30 @@ export interface SfuAdapter {
   ): Promise<unknown>;
 }
 
+/**
+ * What the relay allows this call. Times are relative (ms) so a device with a
+ * wrong clock still shows the right one. An omitted field keeps its current
+ * value; `null` lifts that limit.
+ */
+export interface SignalLimits {
+  /** Most people in the call, this client included. */
+  maxPeople?: number | null;
+  /** How long the call has been running. */
+  elapsedMs?: number;
+  /** Time left before the call ends. */
+  remainingMs?: number | null;
+}
+
+/** `room.limits`: the call's clock (`Date.now()` based) and caps. */
+export interface RoomLimits {
+  /** When the call started; `null` before joining. */
+  startedAt: number | null;
+  /** When it ends; `null` = no time limit. */
+  endsAt: number | null;
+  /** Most people in the call; `null` = unknown / unlimited. */
+  maxPeople: number | null;
+}
+
 export type SignalMessage =
   | {
       type: 'join';
@@ -90,7 +114,9 @@ export type SignalMessage =
   | { type: 'ice'; candidate: RTCIceCandidateInit; to: string; from?: string }
   | { type: 'reaction'; emoji: string; from?: string }
   /** Roster snapshot for the joiner; `mode: 'sfu'` = join straight into the SFU. */
-  | { type: 'peers'; peers: SignalPeer[]; mode?: KapiTopology }
+  | { type: 'peers'; peers: SignalPeer[]; mode?: KapiTopology; limits?: SignalLimits }
+  /** Relay → peers: the limits changed mid-call (extended, lifted, lowered). */
+  | { type: 'limits'; limits: SignalLimits }
   /**
    * Relay → peers: the room moved to the SFU (one-way; sent when the room
    * outgrows the mesh). Peers publish to the SFU, pull everyone, then drop
@@ -306,6 +332,14 @@ export interface KapiRoomOptions {
    * Default off.
    */
   aloneTimeoutMs?: number;
+  /**
+   * End the call this long (ms) after it started. Fires `time-limit`, then hangs
+   * up. The relay's `limits` win over it; without them each client counts from
+   * its own join. Default off.
+   */
+  timeLimitMs?: number;
+  /** Time left (ms) at which `time-warning` fires. Default 5 min and 1 min; `[]` = never. */
+  timeWarningsMs?: number[];
 }
 
 export type RoomEventMap = {
@@ -364,6 +398,12 @@ export type RoomEventMap = {
   'tracks-reset': { peerId: string };
   /** Nobody else was in the room for `aloneTimeoutMs`; the room hangs up next. */
   'alone-timeout': undefined;
+  /** The call's clock or caps are known or changed (also in `room.limits`). */
+  limits: RoomLimits;
+  /** The call ends in `remainingMs` (see `timeWarningsMs`). */
+  'time-warning': { remainingMs: number };
+  /** The call reached its time limit; the room hangs up next. */
+  'time-limit': undefined;
   /**
    * The SFU link is unusable (session could not start, or its connection
    * failed): this peer no longer sends or receives SFU media. Hosts should
@@ -485,12 +525,22 @@ export interface KapiUiLabels {
   waiting?: string;
   /** Toast when the request was turned down. */
   rejected?: string;
+  /** Toast before the time limit; `{minutes}` is replaced. */
+  timeWarning?: string;
+  /** Shown over the call when its time is up. */
+  timeUp?: string;
 }
 
 export interface KapiMountOptions extends KapiRoomOptions {
   toolbar?: ToolbarButton[];
   /** Toast when someone joins after you. Default `false`. */
   joinNotice?: boolean;
+  /**
+   * Google Meet-style readout in the top corner: call time (`12:34`, or
+   * `12:34 / 60:00` with a time limit) and people (`3`, or `3/25` with a cap).
+   * `true` = both. Default `false`.
+   */
+  callInfo?: boolean | { time?: boolean; people?: boolean };
   /**
    * Accept / Reject card when someone asks to join. Default `true`; only shows
    * when the relay asks (see docs/SIGNALING.md "Approving joins"). `false` =
