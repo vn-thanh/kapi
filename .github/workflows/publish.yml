@@ -3,9 +3,9 @@
 # Triggered by every GitHub Release (which release-please creates when its
 # Release PR is merged) and manually via workflow_dispatch for re-publishing.
 #
-# Requires the NPM_TOKEN repository secret:
-#   npmjs.com → Access Tokens → Generate New Token (type: Automation)
-#   gh secret set NPM_TOKEN -R vn-thanh/kapi
+# No npm token: npm trusts this workflow through OIDC (Trusted Publishing).
+#   npmjs.com → @vn-thanh/kapi → Settings → Trusted Publisher → GitHub Actions:
+#   vn-thanh / kapi / publish.yml, no environment. Renaming this file breaks it.
 
 name: Publish to npm
 
@@ -16,7 +16,7 @@ on:
 
 permissions:
   contents: read
-  id-token: write # npm provenance
+  id-token: write # npm trusted publishing + provenance
 
 jobs:
   publish:
@@ -26,11 +26,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24' # trusted publishing needs npm >= 11.5.1
           registry-url: https://registry.npmjs.org
           cache: npm
       - run: npm ci
       - run: npm run check
-      - run: npm publish --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - run: npm publish

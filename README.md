@@ -342,7 +342,7 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 1. Commit with **Conventional Commits** — `feat:`, `fix:`, `docs:`, `chore:`…
 2. release-please opens/updates a **Release PR** that bumps the version and maintains [CHANGELOG.md](CHANGELOG.md)
 3. Merging that PR tags the repo and publishes the **GitHub Release**
-4. The `publish` workflow then runs `npm run check` and publishes to **npm** (requires the `NPM_TOKEN` repository secret)
+4. The `publish` workflow then runs `npm run check` and publishes to **npm** (npm Trusted Publishing, no token)
 
 Release PRs and GitHub Releases are authored as **Thanh Vu** via the `RELEASE_PLEASE_TOKEN` secret (a PAT from `vn-thanh`, not the default `GITHUB_TOKEN`).
 
