@@ -120,10 +120,20 @@ may renegotiate peers.
     // Default omits layout/background — those live in Settings.
     // Pass them here for one-tap toolbar shortcuts.
   joinNotice?: boolean       // default false — toast when someone joins after you
-  callInfo?: boolean | { time?: boolean; people?: boolean }
+  variant?: 'floating' | 'docked'  // default 'floating' (icon pill over the call).
+                             // 'docked' = flat look for a call inside an app:
+                             // full-width bar with text under each icon, name
+                             // chips with the mic state, the host's font
+  aside?: HTMLElement        // your own panel next to the tiles, above the bar
+                             // (e.g. chat). Show / hide it yourself
+  tileColor?: (displayName) => { bg, fg } | undefined
+                             // tile + avatar colours of a person without video
+  onLayoutChange?: (layout) => void  // toolbar, Settings or handle.setLayout()
+  callInfo?: boolean | { time?: boolean; people?: boolean; target?: HTMLElement }
                              // default false — readout in the top corner: call time
                              // (`12:34`, or `12:34 / 60:00` with a time limit) and
-                             // people (`3`, or `3/25` with a cap). true = both
+                             // people (`3`, or `3/25` with a cap). true = both.
+                             // target = put it in your own header instead
   knockPrompt?: boolean      // default true — Accept / Reject card when the relay
                              // asks to approve a join (docs/SIGNALING.md
                              // "Approving joins"). false = handle `knock` yourself
@@ -136,15 +146,18 @@ may renegotiate peers.
                                              // share > pinned > active speaker > you.
                                              // Everyone else sits in a filmstrip
                                              // (bottom strip / right column).
-  theme?: {
+  theme?: {                  // any CSS colour. With var(--your-token) the running
+                             // call follows a light/dark switch of your page
     bg?: string
     fg?: string
     accent?: string
     danger?: string
     tileBg?: string
     toolbarBg?: string
+    panelBg?: string         // side panels, menus, notices, docked name chips
   }
-  labels?: Record<string, string>  // see DEFAULT_LABELS — incl. layout /
+  labels?: Record<string, string>  // change them mid-call with handle.setLabels()
+                                   // (language switch). See DEFAULT_LABELS — incl. layout /
                                    // layoutGrid|Spotlight|Sidebar (tooltip tracks
                                    // the current view) / pin / unpin / more /
                                    // microphone / camera / muted /

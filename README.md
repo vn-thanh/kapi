@@ -197,8 +197,9 @@ Full payloads: [docs/OPTIONS.md](docs/OPTIONS.md#room-events-roomonevent-handler
 - **Settings** — Zoom-style Audio / Video / Effects / General (devices, mirror, mic processing, layout, shortcuts). Preferences persist across sessions by default.
 - **Keyboard shortcuts** — `M` mutes, `V` toggles the camera (Jitsi-style; opt out with `shortcuts: false`)
 - **Screen share always wins the stage**, rendered uncropped (`contain`) so shared content stays readable
-- **Theme with CSS variables** — `theme: { accent: '#e11d48', bg: '#0b0f14', … }`
-- **Labels** are fully overridable (`labels: { hangup: 'Rời cuộc gọi', … }`)
+- **Two looks** — `variant: 'floating'` (icon pill over the call) or `'docked'` (full-width bar with text, name chips, the host's font) for a call that is part of an app; `aside` puts your own panel, e.g. chat, next to the tiles
+- **Theme with CSS variables** — `theme: { accent: '#e11d48', bg: '#0b0f14', … }`; pass `var(--your-token)` and a running call follows your page's light/dark switch
+- **Labels** are fully overridable (`labels: { hangup: 'Rời cuộc gọi', … }`), also mid-call with `handle.setLabels()`
 
 ```ts
 const api = mount(el, {
@@ -314,7 +315,7 @@ io.on('connection', (socket) => {
 | `videoCodec` | — | e.g. `'video/VP8'` |
 | `autoJoin` | `true` | Emit `join` immediately |
 | `leaveOnUnload` | `true` | Instant leave on tab close / refresh |
-| UI: `toolbar`, `layout`, `theme`, `labels`, `videoFit`, `mirror`, `connectionQualityUi`, `preferences` | — | See [docs/OPTIONS.md](docs/OPTIONS.md) |
+| UI: `toolbar`, `layout`, `variant`, `aside`, `theme`, `tileColor`, `labels`, `videoFit`, `mirror`, `connectionQualityUi`, `preferences` | — | See [docs/OPTIONS.md](docs/OPTIONS.md) |
 
 ## 🧪 Browser support & limits
 

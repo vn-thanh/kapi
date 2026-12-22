@@ -22,8 +22,8 @@ export function toolbarIconHtml(id: string, muted = false): string {
 }
 
 /** Small status glyph (remote mute chip, etc.). */
-export function statusIconHtml(name: 'micOff' | 'camOff'): string {
-  return (name === 'micOff' ? ICONS.micOff! : ICONS.camOff!).replace(
+export function statusIconHtml(name: 'mic' | 'micOff'): string {
+  return ICONS[name]!.replace(
     'width="20" height="20"',
     'width="12" height="12"',
   );

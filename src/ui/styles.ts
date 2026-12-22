@@ -35,7 +35,7 @@ export function injectStyles() {
 .kapi-tile {
   position: relative;
   background: var(--kapi-tile, #1c2128);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid color-mix(in srgb, var(--kapi-fg, #f5f5f5) 6%, transparent);
   border-radius: 14px;
   overflow: hidden;
   min-height: 0;
@@ -106,8 +106,16 @@ export function injectStyles() {
    filmstrip. sidebar: same stage, filmstrip as a right-hand column.
    .layout-solo: no filmstrip peers — hide the empty strip so the stage
    (or lone tile) uses the full area. */
-.kapi-main {
+.kapi-body {
+  position: relative;
   flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.kapi-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -213,9 +221,11 @@ export function injectStyles() {
   align-items: center;
   justify-content: center;
   border-radius: inherit;
-  background:
+  background: var(
+    --kapi-tint,
     radial-gradient(600px 300px at 50% 120%, rgba(59, 130, 246, 0.16), transparent 60%),
-    var(--kapi-tile, #1c2128);
+    var(--kapi-tile, #1c2128)
+  );
 }
 .kapi-tile.video-off .kapi-avatar {
   display: flex;
@@ -227,11 +237,11 @@ export function injectStyles() {
   width: clamp(56px, 8vw, 88px);
   height: clamp(56px, 8vw, 88px);
   border-radius: 999px;
-  background: linear-gradient(135deg, var(--kapi-accent, #3b82f6), #7c3aed);
+  background: var(--kapi-tint-fg, linear-gradient(135deg, var(--kapi-accent, #3b82f6), #7c3aed));
   font-size: clamp(20px, 3vw, 32px);
   font-weight: 650;
   letter-spacing: 0.04em;
-  color: #fff;
+  color: var(--kapi-tint, #fff);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   user-select: none;
 }
@@ -256,6 +266,7 @@ export function injectStyles() {
   gap: 8px;
   padding: 20px 12px 10px;
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+  color: #fff;
   font-size: 12px;
   pointer-events: none;
 }
@@ -301,7 +312,7 @@ export function injectStyles() {
   display: block;
   width: 3px;
   border-radius: 1px;
-  background: rgba(255, 255, 255, 0.28);
+  background: color-mix(in srgb, currentColor 28%, transparent);
   transition: background 0.2s ease;
 }
 .kapi-conn[data-ui='bars'] .kapi-conn-bar:nth-child(1),
@@ -405,7 +416,7 @@ export function injectStyles() {
   padding: 8px 12px;
   border-radius: 999px;
   background: var(--kapi-toolbar, rgba(13, 17, 23, 0.78));
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid color-mix(in srgb, var(--kapi-fg, #f5f5f5) 7%, transparent);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
@@ -421,7 +432,7 @@ export function injectStyles() {
   border-radius: 999px;
   padding: 0;
   cursor: pointer;
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 8%, transparent);
   color: inherit;
   line-height: 0;
   transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
@@ -431,11 +442,11 @@ export function injectStyles() {
   flex-shrink: 0;
 }
 .kapi-toolbar button:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 16%, transparent);
 }
 @media (hover: none) {
   .kapi-toolbar button:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 8%, transparent);
   }
   .kapi-toolbar button.is-off:hover {
     background: rgba(239, 68, 68, 0.92);
@@ -483,7 +494,7 @@ export function injectStyles() {
   box-shadow: none;
 }
 .kapi-toolbar button.is-unavailable:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 8%, transparent);
 }
 .kapi-toolbar button.is-unavailable:active {
   transform: none;
@@ -493,12 +504,13 @@ export function injectStyles() {
 }
 .kapi-toolbar button[data-id='hangup'] {
   background: var(--kapi-danger, #ef4444);
+  color: #fff;
 }
 .kapi-toolbar button[data-id='hangup']:hover {
   filter: brightness(1.12);
 }
 .kapi-toolbar button[data-id='more'][aria-expanded='true'] {
-  background: rgba(255, 255, 255, 0.16);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 16%, transparent);
 }
 
 /* Overflow ("⋯") menu — labeled rows for controls that left the bar. */
@@ -510,7 +522,7 @@ export function injectStyles() {
   padding: 6px;
   border-radius: 14px;
   background: var(--kapi-toolbar, rgba(13, 17, 23, 0.92));
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid color-mix(in srgb, var(--kapi-fg, #f5f5f5) 9%, transparent);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
@@ -551,7 +563,7 @@ export function injectStyles() {
   white-space: nowrap;
 }
 .kapi-overflow button:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 10%, transparent);
 }
 .kapi-overflow button:focus-visible {
   outline: 2px solid var(--kapi-accent, #3b82f6);
@@ -564,12 +576,12 @@ export function injectStyles() {
   top: 12px;
   right: 12px;
   width: min(280px, 86%);
-  max-height: calc(100% - 120px);
+  max-height: calc(100% - 24px);
   overflow: auto;
-  background: rgba(17, 22, 28, 0.92);
+  background: var(--kapi-panel, rgba(20, 26, 33, 0.95));
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid color-mix(in srgb, var(--kapi-fg, #f5f5f5) 9%, transparent);
   border-radius: 14px;
   padding: 14px;
   z-index: 4;
@@ -606,18 +618,18 @@ export function injectStyles() {
   border: none;
   border-radius: 8px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.72);
+  color: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 72%, transparent);
   cursor: pointer;
 }
 .kapi-settings-close:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 10%, transparent);
+  color: var(--kapi-fg, #f5f5f5);
 }
 .kapi-settings-tabs {
   display: flex;
   gap: 2px;
   padding: 10px 10px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid color-mix(in srgb, var(--kapi-fg, #f5f5f5) 8%, transparent);
   overflow-x: auto;
 }
 .kapi-settings-tab {
@@ -628,7 +640,7 @@ export function injectStyles() {
   border-bottom: 2px solid transparent;
   border-radius: 8px 8px 0 0;
   background: transparent;
-  color: rgba(255, 255, 255, 0.55);
+  color: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 55%, transparent);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -636,11 +648,11 @@ export function injectStyles() {
   white-space: nowrap;
 }
 .kapi-settings-tab:hover {
-  color: rgba(255, 255, 255, 0.85);
-  background: rgba(255, 255, 255, 0.04);
+  color: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 85%, transparent);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 4%, transparent);
 }
 .kapi-settings-tab[aria-selected='true'] {
-  color: #fff;
+  color: var(--kapi-fg, #f5f5f5);
   border-bottom-color: var(--kapi-accent, #3b82f6);
 }
 .kapi-settings-body {
@@ -666,11 +678,11 @@ export function injectStyles() {
   margin: 6px 0 0;
   font-size: 11px;
   line-height: 1.4;
-  color: rgba(255, 255, 255, 0.45);
+  color: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 45%, transparent);
 }
 .kapi-settings-value {
   font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.9);
+  color: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 90%, transparent);
 }
 .kapi-settings-segment {
   display: flex;
@@ -682,28 +694,28 @@ export function injectStyles() {
   flex: 1 1 auto;
   min-width: 0;
   padding: 7px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid color-mix(in srgb, var(--kapi-fg, #f5f5f5) 12%, transparent);
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.28);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 6%, transparent);
   color: inherit;
   font-size: 12px;
   font-weight: 550;
   cursor: pointer;
 }
 .kapi-settings-chip:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 8%, transparent);
 }
 .kapi-settings-chip:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 .kapi-settings-chip:disabled:hover {
-  background: rgba(0, 0, 0, 0.28);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 6%, transparent);
 }
 .kapi-settings-chip.is-active {
   border-color: color-mix(in srgb, var(--kapi-accent, #3b82f6) 65%, transparent);
   background: color-mix(in srgb, var(--kapi-accent, #3b82f6) 22%, transparent);
-  color: #fff;
+  color: var(--kapi-fg, #f5f5f5);
 }
 .kapi-settings-toggle {
   display: flex;
@@ -722,7 +734,7 @@ export function injectStyles() {
 .kapi-device-label {
   display: block;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.72);
+  color: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 72%, transparent);
 }
 .kapi-device input[type='range'] {
   width: 100%;
@@ -741,7 +753,7 @@ export function injectStyles() {
   font-weight: 650;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.72);
+  color: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 72%, transparent);
 }
 .kapi-count {
   display: inline-flex;
@@ -751,7 +763,7 @@ export function injectStyles() {
   height: 20px;
   padding: 0 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 10%, transparent);
   font-size: 11px;
 }
 .kapi-participants ul {
@@ -768,7 +780,7 @@ export function injectStyles() {
   border-radius: 8px;
 }
 .kapi-participants li:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 5%, transparent);
 }
 .kapi-dot {
   flex: none;
@@ -792,8 +804,8 @@ export function injectStyles() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, var(--kapi-accent, #3b82f6), #7c3aed);
-  color: #fff;
+  background: var(--kapi-tint-fg, linear-gradient(135deg, var(--kapi-accent, #3b82f6), #7c3aed));
+  color: var(--kapi-tint, #fff);
   font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.02em;
@@ -809,17 +821,21 @@ export function injectStyles() {
   display: block;
   margin-bottom: 10px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.72);
+  color: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 72%, transparent);
 }
 .kapi-device select {
   width: 100%;
   margin-top: 5px;
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid color-mix(in srgb, var(--kapi-fg, #f5f5f5) 14%, transparent);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 6%, transparent);
   color: inherit;
   font-size: 13px;
+}
+.kapi-device select option {
+  background: var(--kapi-panel, #141a21);
+  color: var(--kapi-fg, #f5f5f5);
 }
 .kapi-device select:focus-visible {
   outline: 2px solid var(--kapi-accent, #3b82f6);
@@ -841,7 +857,7 @@ export function injectStyles() {
   padding: 6px 8px;
   border-radius: 999px;
   background: var(--kapi-toolbar, rgba(13, 17, 23, 0.78));
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid color-mix(in srgb, var(--kapi-fg, #f5f5f5) 7%, transparent);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
@@ -865,7 +881,7 @@ export function injectStyles() {
   transition: transform 0.12s ease, background 0.12s ease;
 }
 .kapi-reaction-picker button:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 12%, transparent);
   transform: scale(1.18);
 }
 .kapi-reaction-picker button:active {
@@ -947,16 +963,16 @@ export function injectStyles() {
   max-width: min(520px, 92%);
   padding: 10px 16px;
   border-radius: 999px;
-  background: rgba(20, 26, 33, 0.95);
+  background: var(--kapi-panel, rgba(20, 26, 33, 0.95));
   border: 1px solid rgba(234, 179, 8, 0.45);
-  color: #fde68a;
+  color: color-mix(in srgb, #eab308 35%, var(--kapi-fg, #f5f5f5));
   font-size: 13px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   animation: kapi-toast-in 0.18s ease;
 }
 .kapi-toast.is-error {
   border-color: rgba(239, 68, 68, 0.5);
-  color: #fecaca;
+  color: color-mix(in srgb, #ef4444 35%, var(--kapi-fg, #f5f5f5));
 }
 .kapi-toast.hidden {
   display: none;
@@ -989,8 +1005,8 @@ export function injectStyles() {
   gap: 8px;
   padding: 8px 8px 8px 16px;
   border-radius: 14px;
-  background: rgba(20, 26, 33, 0.95);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--kapi-panel, rgba(20, 26, 33, 0.95));
+  border: 1px solid color-mix(in srgb, var(--kapi-fg, #f5f5f5) 12%, transparent);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   font-size: 13px;
 }
@@ -1007,7 +1023,7 @@ export function injectStyles() {
   border-radius: 999px;
   cursor: pointer;
   font: inherit;
-  background: rgba(255, 255, 255, 0.12);
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 12%, transparent);
   color: inherit;
 }
 .kapi-knock button[data-knock='accept'] {
@@ -1027,8 +1043,8 @@ export function injectStyles() {
   max-width: calc(100% - 24px);
   padding: 10px 18px;
   border-radius: 999px;
-  background: rgba(20, 26, 33, 0.95);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--kapi-panel, rgba(20, 26, 33, 0.95));
+  border: 1px solid color-mix(in srgb, var(--kapi-fg, #f5f5f5) 12%, transparent);
   font-size: 14px;
   text-align: center;
   pointer-events: none;
@@ -1050,6 +1066,7 @@ export function injectStyles() {
   padding: 0 12px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.6);
+  color: #fff;
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -1074,6 +1091,21 @@ export function injectStyles() {
 .kapi-info[data-ending='now'] .kapi-info-time {
   color: #fca5a5;
 }
+/* In the host's own header (callInfo.target). */
+.kapi-info.is-inline {
+  position: static;
+  height: auto;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: 13px;
+}
+.kapi-info.is-inline[data-ending='soon'] .kapi-info-time {
+  color: #b45309;
+}
+.kapi-info.is-inline[data-ending='now'] .kapi-info-time {
+  color: #dc2626;
+}
 .kapi-ended {
   position: absolute;
   inset: 0;
@@ -1083,6 +1115,7 @@ export function injectStyles() {
   justify-content: center;
   padding: 24px;
   background: rgba(0, 0, 0, 0.85);
+  color: #fff;
   font-size: 16px;
   text-align: center;
 }
@@ -1103,7 +1136,7 @@ export function injectStyles() {
   padding: 16px 20px;
   cursor: pointer;
   background: rgba(0, 0, 0, 0.55);
-  color: var(--kapi-fg, #f5f5f5);
+  color: #fff;
   font: inherit;
   font-size: 1rem;
   font-weight: 600;
@@ -1114,6 +1147,150 @@ export function injectStyles() {
 }
 .kapi-sound-gate:hover {
   background: rgba(0, 0, 0, 0.65);
+}
+
+/* ---------- docked variant ----------
+   Last on purpose: same specificity as the state rules above it replaces. */
+.kapi-docked {
+  font-family: inherit;
+}
+.kapi-docked .kapi-grid {
+  gap: 12px;
+}
+.kapi-docked .kapi-tile {
+  border-color: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 8%, transparent);
+  border-radius: 12px;
+  box-shadow: none;
+}
+.kapi-docked .kapi-tile.speaking {
+  border-color: transparent;
+  box-shadow: 0 0 0 3px var(--kapi-accent, #3b82f6);
+}
+.kapi-docked .kapi-avatar-initials,
+.kapi-docked .kapi-avatar-img {
+  box-shadow: none;
+}
+.kapi-docked .kapi-tile-meta {
+  left: 10px;
+  right: auto;
+  bottom: 10px;
+  max-width: calc(100% - 20px);
+  box-sizing: border-box;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--kapi-panel, rgba(20, 26, 33, 0.95));
+  color: var(--kapi-fg, #f5f5f5);
+  font-size: 13px;
+}
+.kapi-docked .kapi-label {
+  text-shadow: none;
+}
+.kapi-docked .kapi-mic-state {
+  width: 14px;
+  height: 14px;
+  background: none;
+  color: var(--kapi-danger, #ef4444);
+}
+.kapi-docked .kapi-mic-state.is-on {
+  color: var(--kapi-accent, #3b82f6);
+}
+.kapi-docked .kapi-toolbar {
+  align-self: stretch;
+  justify-content: flex-start;
+  gap: 4px;
+  max-width: none;
+  margin: 0;
+  padding: 8px max(16px, env(safe-area-inset-right, 0px))
+    max(8px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--kapi-fg, #f5f5f5) 10%, transparent);
+  border-radius: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+.kapi-docked .kapi-toolbar button {
+  flex-direction: column;
+  gap: 6px;
+  width: 84px;
+  height: 56px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.kapi-docked .kapi-toolbar .kapi-overflow-label {
+  max-width: 100%;
+}
+.kapi-docked .kapi-toolbar button:hover,
+.kapi-docked .kapi-toolbar button[data-id='more'][aria-expanded='true'] {
+  background: color-mix(in srgb, var(--kapi-fg, #f5f5f5) 8%, transparent);
+}
+.kapi-docked .kapi-toolbar button.is-off,
+.kapi-docked .kapi-toolbar button.is-off:hover,
+.kapi-docked .kapi-overflow button.is-off,
+.kapi-docked .kapi-overflow button.is-off:hover {
+  background: color-mix(in srgb, var(--kapi-danger, #ef4444) 12%, transparent);
+  color: color-mix(in srgb, var(--kapi-danger, #ef4444) 80%, var(--kapi-fg, #f5f5f5));
+}
+.kapi-docked .kapi-toolbar button.is-active,
+.kapi-docked .kapi-toolbar button.is-active:hover,
+.kapi-docked .kapi-overflow button.is-active {
+  background: color-mix(in srgb, var(--kapi-accent, #3b82f6) 14%, transparent);
+  color: color-mix(in srgb, var(--kapi-accent, #3b82f6) 70%, var(--kapi-fg, #f5f5f5));
+  box-shadow: none;
+}
+.kapi-docked .kapi-toolbar button[data-id='hangup'],
+.kapi-docked .kapi-toolbar button[data-id='hangup']:hover {
+  align-self: center;
+  width: auto;
+  max-width: 172px;
+  height: 44px;
+  margin-left: auto;
+  padding: 0 20px;
+  background: var(--kapi-danger, #ef4444);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+.kapi-docked .kapi-toolbar button[data-id='hangup'] svg {
+  display: none;
+}
+.kapi-docked .kapi-reaction-picker {
+  bottom: 84px;
+}
+.kapi-docked .kapi-toast {
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+@container kapi (max-width: 560px) {
+  .kapi-docked .kapi-grid {
+    gap: 10px;
+    padding: 10px;
+  }
+  .kapi-docked .kapi-toolbar {
+    gap: 2px;
+    padding: 6px 6px max(6px, env(safe-area-inset-bottom, 0px));
+  }
+  .kapi-docked .kapi-toolbar button,
+  .kapi-docked .kapi-toolbar button[data-id='hangup'],
+  .kapi-docked .kapi-toolbar button[data-id='hangup']:hover {
+    flex: 1 1 0;
+    align-self: auto;
+    min-width: 0;
+    max-width: none;
+    height: 58px;
+    margin: 0;
+    padding: 0 2px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .kapi-docked .kapi-toolbar button[data-id='hangup'] svg {
+    display: block;
+  }
 }
 `;
   document.head.appendChild(style);

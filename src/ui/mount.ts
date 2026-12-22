@@ -187,6 +187,8 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
   // 'contain' (default) keeps every frame fully visible at its true aspect
   // ratio; 'cover' restores edge-to-edge cropping for camera tiles.
   if (resolvedFit === 'cover') root.classList.add('kapi-fit-cover');
+  const docked = options.variant === 'docked';
+  if (docked) root.classList.add('kapi-docked');
   for (const [key, value] of Object.entries({
     bg: theme.bg,
     fg: theme.fg,
@@ -194,6 +196,7 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     danger: theme.danger,
     tile: theme.tileBg,
     toolbar: theme.toolbarBg,
+    panel: theme.panelBg,
   })) {
     root.style.setProperty(`--kapi-${key}`, value);
   }
@@ -209,12 +212,15 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
   const strip = document.createElement('div');
   strip.className = 'kapi-strip';
   main.append(grid, stage, strip);
+  const body = document.createElement('div');
+  body.className = 'kapi-body';
+  body.append(main);
+  if (options.aside) body.append(options.aside);
   const bar = document.createElement('div');
   bar.className = 'kapi-toolbar';
   const pane = document.createElement('div');
   pane.className = 'kapi-panel kapi-participants hidden';
   pane.setAttribute('role', 'region');
-  pane.setAttribute('aria-label', labels.participants);
   let audioOutputId = saved?.devices.audioOutputId;
   let videoFit: 'contain' | 'cover' = resolvedFit;
   let blurAmount = resolvedBlur ?? 12;
@@ -274,23 +280,17 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
   const reactPanel = document.createElement('div');
   reactPanel.className = 'kapi-reaction-picker hidden';
   reactPanel.setAttribute('role', 'group');
-  reactPanel.setAttribute('aria-label', labels.react);
   const bgPanel = document.createElement('div');
   bgPanel.className = 'kapi-reaction-picker kapi-bg-picker hidden';
   bgPanel.setAttribute('role', 'group');
-  bgPanel.setAttribute('aria-label', labels.background);
   const overflowMenu = document.createElement('div');
   overflowMenu.className = 'kapi-overflow hidden';
   overflowMenu.id = `kapi-overflow-${selfId.replace(/[^a-zA-Z0-9_-]/g, '') || 'menu'}`;
   overflowMenu.setAttribute('role', 'menu');
-  overflowMenu.setAttribute('aria-label', labels.more);
   const moreBtn = document.createElement('button');
   moreBtn.type = 'button';
   moreBtn.dataset.id = 'more';
   moreBtn.hidden = true;
-  moreBtn.innerHTML = toolbarIconHtml('more');
-  moreBtn.title = labels.more;
-  moreBtn.setAttribute('aria-label', labels.more);
   moreBtn.setAttribute('aria-haspopup', 'menu');
   moreBtn.setAttribute('aria-expanded', 'false');
   moreBtn.setAttribute('aria-controls', overflowMenu.id);
@@ -301,7 +301,6 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
   const soundGate = document.createElement('button');
   soundGate.type = 'button';
   soundGate.className = 'kapi-sound-gate hidden';
-  soundGate.textContent = labels.enableSound;
 
   // Join requests waiting for an answer, and our own wait to be let in.
   const knocks = document.createElement('div');
@@ -310,7 +309,6 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
   const waiting = document.createElement('div');
   waiting.className = 'kapi-waiting hidden';
   waiting.setAttribute('role', 'status');
-  waiting.textContent = labels.waiting;
 
   // Call time and people count (Google Meet-style readout).
   const infoOpt = options.callInfo;
@@ -333,9 +331,14 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
   ended.className = 'kapi-ended hidden';
   ended.setAttribute('role', 'alert');
 
+  // Over the tiles, never over the host's aside.
+  main.append(pane, settingsEl);
   root.append(
-    main, pane, settingsEl, reactPanel, bgPanel, bar, overflowMenu, info, waiting, knocks, toast, soundGate, ended,
+    body, reactPanel, bgPanel, bar, overflowMenu, waiting, knocks, toast, soundGate, ended,
   );
+  const infoTarget = typeof infoOpt === 'object' ? infoOpt.target : undefined;
+  if (infoTarget) info.classList.add('is-inline');
+  (infoTarget ?? root).append(info);
   parent.appendChild(root);
 
   const tiles = new Map<string, Tile>();
@@ -584,6 +587,8 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
         }
       }
     }
+    // Phones: portrait cameras fill tall tiles better than wide ones.
+    if (docked && w <= 560 && w < h && cams > 2) cols = Math.max(cols, 2);
     const camRows = Math.ceil(cams / cols);
     // Size rows explicitly: auto rows sized themselves to the video's
     // intrinsic resolution (e.g. 1280×720) and blew out of the grid. Stage
@@ -663,6 +668,7 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     if (b) paintButton(b, 'layout', layoutTip(mode));
     applyLayout();
     persist({ ui: { layout: mode } });
+    options.onLayoutChange?.(mode);
   }
 
   function setVideoFit(fit: 'contain' | 'cover') {
@@ -746,6 +752,13 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     setPinned(pinnedPeer === peerId ? null : peerId);
   }
 
+  function tint(el: HTMLElement, name: string) {
+    const color = options.tileColor?.(name);
+    if (!color) return;
+    el.style.setProperty('--kapi-tint', color.bg);
+    el.style.setProperty('--kapi-tint-fg', color.fg);
+  }
+
   /** Paint a custom image avatar, or fall back to initials. Passing
    *  `undefined` with `keepIfOmitted` leaves a previously-set image alone
    *  (e.g. track attach that only knows the peer id). */
@@ -755,6 +768,7 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     name: string,
     keepIfOmitted = false,
   ) {
+    tint(tile.wrap, name);
     const chip = tile.avatar.querySelector('.kapi-avatar-initials') as HTMLSpanElement | null;
     let img = tile.avatar.querySelector('.kapi-avatar-img') as HTMLImageElement | null;
 
@@ -1001,7 +1015,10 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
       const aud = stream?.getAudioTracks()[0];
       micOff = !!aud && (aud.muted || !aud.enabled) && aud.readyState === 'live';
     }
-    tile.micChip.classList.toggle('hidden', !micOff);
+    // The docked name chip shows the mic either way; the overlay only when muted.
+    tile.micChip.classList.toggle('hidden', !micOff && !docked);
+    tile.micChip.classList.toggle('is-on', !micOff);
+    tile.micChip.innerHTML = statusIconHtml(micOff ? 'micOff' : 'mic');
     tile.micChip.setAttribute('aria-hidden', micOff ? 'false' : 'true');
     if (micOff) tile.micChip.setAttribute('aria-label', labels.muted);
     else tile.micChip.removeAttribute('aria-label');
@@ -1249,22 +1266,16 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     }
   }
 
-  for (const choice of [
-    { mode: 'none' as const, label: labels.bgNone },
-    { mode: 'blur' as const, label: labels.bgBlur },
-    { mode: 'remove' as const, label: labels.bgRemove },
-  ]) {
+  for (const mode of ['none', 'blur', 'remove'] as const) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.dataset.bg = choice.mode;
-    b.textContent = choice.label;
-    b.addEventListener('click', () => applyBackground(choice.mode));
+    b.dataset.bg = mode;
+    b.addEventListener('click', () => applyBackground(mode));
     bgPanel.appendChild(b);
   }
   const bgImageBtn = document.createElement('button');
   bgImageBtn.type = 'button';
   bgImageBtn.dataset.bg = 'image';
-  bgImageBtn.textContent = labels.bgImage;
   const bgFile = document.createElement('input');
   bgFile.type = 'file';
   bgFile.accept = 'image/*';
@@ -1334,6 +1345,7 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     const chip = document.createElement('span');
     chip.className = 'kapi-roster-initials';
     chip.textContent = initials(displayName);
+    tint(chip, displayName);
     return chip;
   }
 
@@ -1423,6 +1435,13 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     pane.appendChild(ul);
   }
 
+  function buttonText(text: string): HTMLSpanElement {
+    const span = document.createElement('span');
+    span.className = 'kapi-overflow-label';
+    span.textContent = text;
+    return span;
+  }
+
   function paintButton(b: HTMLButtonElement, id: ToolbarButton, text: string, mode: 'on' | 'off' | 'active' = 'on') {
     const unavailable =
       (id === 'share' && shareUnsupported) ||
@@ -1444,15 +1463,9 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     b.setAttribute('aria-pressed', mode === 'off' ? 'false' : 'true');
     b.setAttribute('aria-disabled', unavailable ? 'true' : 'false');
     b.innerHTML = toolbarIconHtml(id, mode === 'off');
-    if (overflowMenu.contains(b)) {
-      b.setAttribute('role', 'menuitem');
-      const span = document.createElement('span');
-      span.className = 'kapi-overflow-label';
-      span.textContent = label;
-      b.appendChild(span);
-    } else {
-      b.setAttribute('role', 'button');
-    }
+    const inMenu = overflowMenu.contains(b);
+    b.setAttribute('role', inMenu ? 'menuitem' : 'button');
+    if (inMenu || docked) b.append(buttonText(label));
     // The unavailable look wins over the on/off/accent paints, so the button
     // reads as "not usable here" rather than as another toggle state.
     b.classList.toggle('is-off', mode === 'off' && !unavailable);
@@ -1495,6 +1508,48 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     }
   }
 
+  /** Texts that are set once and only change with `setLabels()`. */
+  function paintStaticLabels() {
+    pane.setAttribute('aria-label', labels.participants);
+    reactPanel.setAttribute('aria-label', labels.react);
+    bgPanel.setAttribute('aria-label', labels.background);
+    overflowMenu.setAttribute('aria-label', labels.more);
+    moreBtn.title = labels.more;
+    moreBtn.setAttribute('aria-label', labels.more);
+    moreBtn.innerHTML = toolbarIconHtml('more');
+    if (docked) moreBtn.append(buttonText(labels.more));
+    soundGate.textContent = labels.enableSound;
+    waiting.textContent = labels.waiting;
+    const bg: Record<string, string> = {
+      none: labels.bgNone,
+      blur: labels.bgBlur,
+      remove: labels.bgRemove,
+      image: labels.bgImage,
+    };
+    for (const b of bgPanel.querySelectorAll<HTMLButtonElement>('button[data-bg]')) {
+      b.textContent = bg[b.dataset.bg!]!;
+    }
+  }
+
+  function setLabels(next: KapiUiLabels) {
+    if (disposed) return;
+    const you = ` (${labels.you})`;
+    Object.assign(labels, next);
+    paintStaticLabels();
+    updateToolbarLabels();
+    for (const [peerId, tile] of tiles) {
+      tile.wrap.title = tile.wrap.classList.contains('pinned') ? labels.unpin : labels.pin;
+      tile.shareAudioChip.title = labels.shareWithAudio;
+      if (connUi === 'bars') tile.conn.title = qualityLabel(peerQuality.get(peerId) ?? 'unknown', labels);
+      if (tile.micChip.hasAttribute('aria-label')) tile.micChip.setAttribute('aria-label', labels.muted);
+      if (peerId === selfId && tile.label.textContent?.endsWith(you)) {
+        tile.label.textContent = `${tile.label.textContent.slice(0, -you.length)} (${labels.you})`;
+      }
+    }
+    renderParticipants();
+    void settings.refreshIfOpen();
+  }
+
   async function showSettings() {
     if (!room) return;
     const opening = !settings.isOpen();
@@ -1522,7 +1577,8 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
   // ---------- toolbar overflow (Meet/Zoom-style ⋯) ----------
   // Mic, camera and leave stay on the bar; everything else collapses from
   // the right as the chrome shrinks. Sizes here must match .kapi-toolbar
-  // padding/gap and .kapi-toolbar button width in styles.ts.
+  // padding/gap and .kapi-toolbar button width in styles.ts (and the docked
+  // sizes with their 560px container query).
 
   const PINNED = new Set<ToolbarButton>(['mic', 'cam', 'hangup']);
 
@@ -1573,9 +1629,15 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     if (disposed) return;
     const hangupBtn = buttons.get('hangup');
     const rest = toolbarBtns.filter((id) => id !== 'hangup' && buttons.has(id));
-    const available = Math.max(0, root.clientWidth - 24);
-    const hangupSlot = hangupBtn ? 1 : 0;
-    const fits = (n: number) => clusterWidth(n) <= available;
+    const width = root.clientWidth;
+    // Docked and wide, leave is a text button of up to two slots.
+    const hangupSlot = !hangupBtn ? 0 : docked && width > 560 ? 2 : 1;
+    const fits = (n: number) =>
+      !docked
+        ? clusterWidth(n) <= Math.max(0, width - 24)
+        : width > 560
+          ? 32 + n * 88 <= width
+          : 12 + n * 66 <= width;
 
     let overflowIds: ToolbarButton[] = [];
     const visibleIds = [...rest];
@@ -1723,6 +1785,7 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     room = null;
     void r?.hangup();
     root.remove();
+    info.remove();
     // Single dispatch point: the toolbar button and an external room.hangup()
     // (via the 'hangup' listener below) both funnel through dispose().
     // `silent` is only used when join itself failed — there was no call to end,
@@ -1825,8 +1888,11 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
     buttons.set(id, b);
     bar.appendChild(b);
   }
+  paintStaticLabels();
   layoutToolbar();
   toolbarRo.observe(root);
+  // Showing the aside resizes the tiles but not the root.
+  if (options.aside) toolbarRo.observe(main);
 
   // In-call keyboard shortcuts (Jitsi-style): M mute, V camera. Scoped to
   // the mounted root so host-page shortcuts are never hijacked, and ignored
@@ -1979,6 +2045,7 @@ export function mount(parent: HTMLElement, options: KapiMountOptions): KapiMount
       return layoutMode;
     },
     setLayout,
+    setLabels,
     dispose,
   };
 }

@@ -414,6 +414,10 @@ export type RoomEventMap = {
 
 export type RoomEvent = keyof RoomEventMap;
 
+/**
+ * Any CSS colour, including `var(--your-token)`: with tokens the call follows a
+ * light/dark switch of the host page on its own.
+ */
 export interface KapiUiTheme {
   bg?: string;
   fg?: string;
@@ -421,6 +425,8 @@ export interface KapiUiTheme {
   danger?: string;
   tileBg?: string;
   toolbarBg?: string;
+  /** Side panels, menus, notices and (docked) name chips. */
+  panelBg?: string;
 }
 
 export interface KapiUiLabels {
@@ -540,7 +546,27 @@ export interface KapiMountOptions extends KapiRoomOptions {
    * `12:34 / 60:00` with a time limit) and people (`3`, or `3/25` with a cap).
    * `true` = both. Default `false`.
    */
-  callInfo?: boolean | { time?: boolean; people?: boolean };
+  callInfo?:
+    | boolean
+    | {
+        time?: boolean;
+        people?: boolean;
+        /** Put the readout in this element (your own header) instead of over the video. */
+        target?: HTMLElement;
+      };
+  /**
+   * `'floating'` (default): round icon buttons in a pill over the call.
+   * `'docked'`: flat look for a call that is part of an app: full-width bar with
+   * a text under each icon, name chips with the mic state, the host's font.
+   */
+  variant?: 'floating' | 'docked';
+  /**
+   * Your own element next to the tiles, above the toolbar (e.g. a chat panel).
+   * Show and hide it yourself; kapi resizes the tiles.
+   */
+  aside?: HTMLElement;
+  /** Tile and avatar colours of a person without video (e.g. your app's avatar colours). */
+  tileColor?: (displayName: string) => { bg: string; fg: string } | undefined;
   /**
    * Accept / Reject card when someone asks to join. Default `true`; only shows
    * when the relay asks (see docs/SIGNALING.md "Approving joins"). `false` =
@@ -593,6 +619,8 @@ export interface KapiMountOptions extends KapiRoomOptions {
    */
   preferences?: import('./preferences/types').KapiPreferencesOptions;
   onHangup?: () => void;
+  /** The layout changed, from the toolbar, Settings or `handle.setLayout()`. */
+  onLayoutChange?: (layout: KapiLayout) => void;
   onReady?: (room: import('./core/room').KapiRoom) => void;
   onError?: (error: Error) => void;
 }
@@ -603,5 +631,7 @@ export interface KapiMountHandle {
   readonly layout: KapiLayout;
   /** Switch the tile layout at runtime. */
   setLayout: (layout: KapiLayout) => void;
+  /** Change texts during the call, e.g. when the user switches language. */
+  setLabels: (labels: KapiUiLabels) => void;
   dispose: () => void;
 }

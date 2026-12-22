@@ -55,6 +55,7 @@ export const DEFAULT_THEME: Required<KapiUiTheme> = {
   danger: '#ef4444',
   tileBg: '#1f1f1f',
   toolbarBg: 'rgba(0,0,0,0.72)',
+  panelBg: 'rgba(20,26,33,0.95)',
 };
 
 export const DEFAULT_LABELS: Required<KapiUiLabels> = {

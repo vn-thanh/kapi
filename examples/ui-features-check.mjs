@@ -255,7 +255,96 @@ async function main() {
     assert.equal(await p.locator('#a .kapi-info:not(.hidden)').count(), 0, 'readout is opt-in');
     console.log('ok: call limits');
 
-    // 8. `beforeunload` is not a departure (the user may choose to stay)
+    // 8. docked variant: host colours, header readout, chat panel, live texts
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.evaluate(() => {
+      document.head.insertAdjacentHTML('beforeend', `<style>
+        body { font-family: sans-serif; --bg: #eef0f2; --fg: #17191c; --card: #fcfcfc; }
+        body.dark { --bg: #09090b; --fg: #e3e5e8; --card: #101114; }
+        #d { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; background: var(--bg); }
+        #d header { padding: 16px; background: var(--card); color: var(--fg); }
+        #d .host { flex: 1; min-height: 0; }
+        #d .aside { width: 320px; background: var(--card); }
+      </style>`);
+      document.body.insertAdjacentHTML('beforeend', '<div id="d"><header></header><div class="host" id="dh"></div></div>');
+      const aside = Object.assign(document.createElement('div'), { className: 'aside', textContent: 'chat' });
+      window.layouts = [];
+      const colors = [['#dcfae6', '#079455'], ['#d1e9ff', '#1570ef'], ['#fef0c7', '#dc6803'], ['#ece9fe', '#7839ee']];
+      window.docked = window.join('dh', 'd1', 'Thanh', {
+        variant: 'docked',
+        media: { startMic: true, acquire: 'on-enable' },
+        theme: { bg: 'var(--bg)', fg: 'var(--fg)', tileBg: 'var(--card)', toolbarBg: 'var(--card)', panelBg: 'var(--card)', accent: '#099250', danger: '#e21d48' },
+        callInfo: { time: true, people: true, target: document.querySelector('#d header') },
+        aside,
+        tileColor: (name) => { const [bg, fg] = colors[name.length % 4]; return { bg, fg }; },
+        onLayoutChange: (l) => window.layouts.push(l),
+        signal: {
+          onMessage(fn) {
+            this.fn = fn;
+            return () => {};
+          },
+          send(m) {
+            if (m.type !== 'join') return;
+            const peers = ['Lan', 'Minh', 'Hà'].map((displayName) => ({ peerId: `x${displayName}`, displayName }));
+            this.fn({ type: 'peers', peers, limits: { maxPeople: 25, elapsedMs: 754_000 } });
+          },
+        },
+      });
+    });
+    const d = p.locator('#d');
+    await d.locator('header .kapi-info-people', { hasText: '4/25' }).waitFor();
+    await d.locator('header .kapi-info-time', { hasText: /^12:3/ }).waitFor();
+    assert.equal(await d.locator('.kapi-tile').count(), 4);
+    const css = (sel, prop) => d.locator(sel).first().evaluate((el, k) => getComputedStyle(el)[k], prop);
+    assert.equal(await css('.kapi-toolbar', 'backgroundColor'), 'rgb(252, 252, 252)');
+    assert.equal(await css('.kapi-local .kapi-avatar', 'backgroundColor'), 'rgb(209, 233, 255)');
+    assert.equal(await d.locator('.kapi-toolbar button[data-id="mic"]').innerText(), 'Mute');
+    const box = (sel) => d.locator(sel).first().boundingBox();
+    const [bar, side, main] = [await box('.kapi-toolbar'), await box('.aside'), await box('.kapi-main')];
+    assert.equal(bar.width, 1280, 'bar spans the call');
+    assert.equal(side.y + side.height, bar.y, 'panel sits above the bar');
+    assert.equal(main.width, 960, 'tiles make room for the panel');
+    await shot('docked-light');
+    await d.locator('.kapi-toolbar button[data-id="settings"]').click();
+    await d.locator('.kapi-settings-tab').first().waitFor();
+    const panel = await box('.kapi-settings');
+    assert.ok(panel.x + panel.width <= 960, 'settings open over the tiles, not the host panel');
+    await shot('docked-light-settings');
+    // The host switches theme and language: the running call follows.
+    await p.evaluate(() => {
+      document.body.classList.add('dark');
+      window.docked.setLabels({ micOn: 'Tắt mic', settings: 'Cài đặt', you: 'Bạn', hangup: 'Rời cuộc gọi' });
+      window.docked.setLayout('spotlight');
+    });
+    assert.equal(await css('.kapi-toolbar', 'backgroundColor'), 'rgb(16, 17, 20)');
+    await d.locator('.kapi-toolbar button[data-id="mic"]', { hasText: 'Tắt mic' }).waitFor();
+    await d.locator('.kapi-settings h3', { hasText: 'Cài đặt' }).waitFor();
+    await d.locator('.kapi-local .kapi-label', { hasText: 'Thanh (Bạn)' }).waitFor();
+    assert.deepEqual(await p.evaluate(() => window.layouts), ['spotlight']);
+    await d.locator('.kapi-settings-close').click();
+    await p.evaluate(() => window.docked.setLayout('grid'));
+    await d.locator('.kapi-toolbar button[data-id="participants"]').click();
+    await shot('docked-dark');
+    // Phone width: equal columns, the rest in the menu, nothing past the edge.
+    await p.setViewportSize({ width: 375, height: 760 });
+    await p.evaluate(() => {
+      document.querySelector('#d .aside').style.display = 'none';
+      document.body.classList.remove('dark');
+    });
+    await p.waitForFunction(() => document.querySelectorAll('#d .kapi-toolbar button').length === 5);
+    const last = await box('.kapi-toolbar button[data-id="hangup"]');
+    assert.ok(last.x + last.width <= 375 && last.width > 60, 'leave button fits');
+    await d.locator('button[data-id="participants"], .kapi-participants').first().waitFor({ state: 'attached' });
+    await p.keyboard.press('Escape');
+    await shot('docked-phone');
+    await p.evaluate(() => {
+      window.docked.dispose();
+      document.getElementById('d').remove();
+    });
+    assert.equal(await p.locator('.kapi-info.is-inline').count(), 0, 'readout leaves the host header');
+    console.log('ok: docked variant');
+
+    // 9. `beforeunload` is not a departure (the user may choose to stay)
     const left = await p.evaluate(() => {
       window.dispatchEvent(new Event('beforeunload'));
       const early = window.sent.some((m) => m.id === 'p1' && m.type === 'leave');
