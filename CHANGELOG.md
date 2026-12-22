@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project is maintained by [release-please](https://github.com/googleapis/release-please) — future entries are generated automatically from Conventional Commits.
 
+## [1.7.0](https://github.com/vn-thanh/kapi/compare/v1.6.0...v1.7.0) (2026-12-22)
+
+
+### Features
+
+* **ui:** add a docked look, a host panel and texts and colours that follow the host ([5a6bc49](https://github.com/vn-thanh/kapi/commit/5a6bc49b6959fb83ba064f0b423425160e6facb5))
+* **ui:** show call time and people, and support people and time limits ([b18c1b3](https://github.com/vn-thanh/kapi/commit/b18c1b3468bae51cf8be75375d8ee9019135fb3e))
+
 ## [1.6.0](https://github.com/vn-thanh/kapi/compare/v1.5.2...v1.6.0) (2026-12-22)
 
 
